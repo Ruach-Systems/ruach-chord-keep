@@ -33,6 +33,7 @@ public sealed class NativePlatform : IAppPlatform
         MainThread.InvokeOnMainThreadAsync(() => reader.Scroll(progress));
     public string DataDirectory => Path.Combine(FileSystem.AppDataDirectory, "library");
     public bool IsNative => true;
+    public IHandwritingScanner Handwriting { get; } = new NativeHandwritingScanner();
     public string AppVersion => AppInfo.Current.VersionString;
 #if WINDOWS
     public string OAuthRedirectUri => "http://127.0.0.1:54179/callback/";

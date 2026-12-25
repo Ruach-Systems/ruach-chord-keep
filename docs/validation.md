@@ -1,6 +1,15 @@
 # Validation
 
-## Sync repairs, backups and live controls (unreleased)
+## Offline handwriting scanner (after v1.0.18, unreleased)
+
+- All **286 .NET tests** passed across Core (128), Shared (40), Native (24) and simulated Supabase (94). All **48 JavaScript tests** and syntax checks on 17 scripts passed.
+- With no calibration, **308 of 320 groups** and **52 of 60 complete rows** matched exactly on [20 writer fixtures](../tests/ChordLibrary.Native.Tests/Handwriting). Each sheet combines real pen traces from a separate test writer with generated marks in a controlled layout. Punctuation rules were refined using these fixtures. They cannot establish accuracy for real phone photos. Additional tests cover a tilted, shaded JPEG, indentation, a blank line, headings, unreadable images, cancellation and local correction isolation and clearing.
+- All nine scanner engine tests passed again with HTTP, HTTPS and all-protocol proxies set to an unused loopback port. Managed HTTP, DNS and socket event listeners saw no requests in the writer or heading tests. These checks cannot observe every native call.
+- All 22 [scanner browser checks](../tests/ui-scanner.html) passed at each of 320 × 568, 414 × 896, 678 × 360 and 1280 × 800 using the actual UI and a simulated native bridge. This includes opt-in, append, exact whitespace through saving, exclusion of preview and guest name from song storage, cancellation and a late response during a library switch.
+- Windows Debug and preview builds, Android Debug compilation and Android manifest merging completed without warnings or errors. The merged manifest contains the private capture provider and excludes the ONNX Runtime telemetry initializer. NuGet reported no known vulnerable packages across nine projects, including transitive packages.
+- [Device checks](handwriting.md#reproduce-or-audit-the-assets) remain open for real camera and picker behavior, offline first launch, device traffic and complete handwritten pages. The scanner is outside the v1.0.18 draft.
+
+## Sync repairs, backups and live controls (v1.0.18 draft)
 
 - All **275 .NET tests** passed across Core (128), Shared (38), Native (15) and simulated Supabase (94). Cases cover a deleted song followed by a newer or deleted setlist, restoration during pagination and revision conflicts, clock skew, exact-limit backup round trips, invalid text, large display patches and display lifecycle failures.
 - All **48 JavaScript tests** passed. Syntax checks passed for 16 scripts. Undo preserves a newly opened editor and repeated setlist occurrences.

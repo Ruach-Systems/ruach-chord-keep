@@ -161,7 +161,7 @@
         try
         {
             reference = DotNetObjectReference.Create(this);
-            await JS.InvokeVoidAsync("NativeBridge.configure", new { native = Platform.IsNative, qrImport = Platform.SupportsQrImport, appVersion = Platform.AppVersion, maxBackupBytes = LibraryValidation.MaximumImportBytes });
+            await JS.InvokeVoidAsync("NativeBridge.configure", new { native = Platform.IsNative, handwriting = Platform.Handwriting is not null, qrImport = Platform.SupportsQrImport, appVersion = Platform.AppVersion, maxBackupBytes = LibraryValidation.MaximumImportBytes });
             await JS.InvokeVoidAsync("NativeBridge.initialize", reference);
             await JS.InvokeVoidAsync("libraryLoader.load");
             ready = true;
@@ -278,6 +278,7 @@
     private async Task Refresh(bool reset = false)
     {
         await JS.InvokeVoidAsync("NativeBridge.flush");
+        if (reset) StopScan();
         await Session.DeliverSnapshotAsync(snapshot => JS.InvokeVoidAsync("NativeBridge.replaceSnapshot", snapshot, reset).AsTask(), onlyIfChanged: !reset);
         if (reset) { refreshPending = false; await JS.InvokeVoidAsync("NativeBridge.setRefreshPending", false); }
     }
@@ -398,6 +399,7 @@
     }
     public async ValueTask DisposeAsync()
     {
+        StopScan();
         PerformanceLifecycle.Suspended -= SuspendPerformance;
         await Platform.SetPerformanceActiveAsync(false);
         backRegistration?.Dispose();

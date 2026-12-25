@@ -68,7 +68,7 @@ test('all shipped JavaScript parses, including the loader dependency order', () 
   for (const file of fs.readdirSync(scripts).filter(file => file.endsWith('.js'))) {
     new vm.Script(fs.readFileSync(path.join(scripts, file), 'utf8'), { filename: file });
   }
-  assert.match(fs.readFileSync(path.join(scripts, 'loader.js'), 'utf8'), /'view-updates.js', 'reader-output.js', 'performance.js', 'app.js'/);
+  assert.match(fs.readFileSync(path.join(scripts, 'loader.js'), 'utf8'), /'view-updates.js', 'sheet-scanner.js', 'reader-output.js', 'performance.js', 'app.js'/);
 });
 
 function viewContext() {

@@ -494,6 +494,76 @@ public sealed class AppSessionTests : IDisposable
         if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
     }
 
+    [Fact]
+    public async Task ScannerScopesLearningAndClearingToTheActiveNativeLibrary()
+    {
+        var app = await SignedAppAsync();
+        var scanner = new TestScanner();
+        var review = new HandwritingSession(app,scanner);
+        await review.ScanHandwriting("1",false,true,"untrusted");
+        string account = $"account\n{Alpha}/\nuser:{Owner}";
+        Assert.Equal(account,scanner.Scope);
+        Assert.Throws<InvalidOperationException>(() => review.ForgetHandwriting("other"));
+        Assert.Throws<InvalidOperationException>(() => review.AcceptHandwriting("stale","Bb"));
+        Assert.Equal(1,review.AcceptHandwriting("1","Bb"));
+        Assert.Throws<InvalidOperationException>(() => review.AcceptHandwriting("1","Bb"));
+        review.ForgetHandwriting("other");
+        Assert.Equal(account,scanner.Cleared);
+
+        await review.ScanHandwriting("2",false,true,null);
+        await app.Auth!.SignOutAsync();
+        app.SelectAccount();
+        Assert.Throws<InvalidOperationException>(() => review.AcceptHandwriting("2","F#"));
+        review.StopScan();
+        await Assert.ThrowsAsync<ArgumentException>(() => review.ScanHandwriting("3",false,true,"   "));
+        await review.ScanHandwriting("4",false,true," Alex ");
+        Assert.Equal("guest\nAlex",scanner.Scope);
+        Assert.Equal(0,review.AcceptHandwriting("4",null));
+        review.ForgetHandwriting("Alex");
+        Assert.Equal("guest\nAlex",scanner.Cleared);
+        await review.ScanHandwriting("5",false,false,"Alex");
+        Assert.Null(scanner.Scope);
+        Assert.Equal(0,review.AcceptHandwriting("5","F#"));
+        Assert.Equal(1,scanner.Writes);
+    }
+
+    [Fact]
+    public async Task CancelledPickerCannotReplaceANewerReview()
+    {
+        var app = await SignedAppAsync();
+        var scanner = new TestScanner { WaitForCamera = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        var review = new HandwritingSession(app,scanner);
+        var delayed = review.ScanHandwriting("1",true,true,null);
+        review.CancelHandwriting("1");
+        Assert.True(scanner.CameraToken.IsCancellationRequested);
+        await review.ScanHandwriting("2",false,true,null);
+        scanner.WaitForCamera.SetResult();
+        Assert.Null(await delayed);
+        review.CancelHandwriting("1");
+        Assert.Equal(1,review.AcceptHandwriting("2","F#"));
+        Assert.Equal(1,scanner.Writes);
+    }
+
+    private sealed class TestScanner : IHandwritingScanner
+    {
+        public TaskCompletionSource? WaitForCamera { get; init; }
+        public CancellationToken CameraToken { get; private set; }
+        public string? Scope { get; private set; }
+        public string? Cleared { get; private set; }
+        public int Writes { get; private set; }
+        public void Forget(string owner) => Cleared = owner;
+        public async Task<HandwritingDraft?> ScanAsync(bool camera, string? owner, CancellationToken ct)
+        {
+            Scope = owner;
+            if (camera && WaitForCamera is not null)
+            {
+                CameraToken = ct;
+                await WaitForCamera.Task;
+            }
+            return new(new([],string.Empty), _ => ++Writes);
+        }
+    }
+
     private sealed class TestPlatform(string directory) : IAppPlatform
     {
         public string DataDirectory => directory;

@@ -9,6 +9,7 @@ public interface IAppPlatform
     bool IsNative { get; }
     string AppVersion => string.Empty;
     bool SupportsQrImport => false;
+    IHandwritingScanner? Handwriting => null;
     Task SetPerformanceActiveAsync(bool active) => Task.CompletedTask;
     Task<bool> SetReaderFullscreenAsync(bool enabled) => Task.FromResult(!enabled);
     Task<bool> ShowReaderOutputAsync(ReaderOutput? output, bool opening) => Task.FromResult(output is null);

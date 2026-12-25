@@ -1,2 +1,5 @@
 # Keep upstream font licenses byte-for-byte, including their intentional spaces.
 **/*OFL.txt -text whitespace=-blank-at-eol
+*.onnx binary
+src/ChordLibrary.Scanner/Model/*.txt -text
+src/ChordLibrary.Native/Resources/Raw/ScannerNotices/*.txt -text whitespace=-blank-at-eol

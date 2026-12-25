@@ -78,6 +78,7 @@
 
     <ItemGroup>
       <ProjectReference Include="..\ChordLibrary.Shared\ChordLibrary.Shared.csproj" />
+      <ProjectReference Include="..\ChordLibrary.Scanner\ChordLibrary.Scanner.csproj" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(TargetFramework)' == 'net10.0-android'">

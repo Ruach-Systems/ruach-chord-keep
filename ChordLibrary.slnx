@@ -3,6 +3,7 @@
     <Project Path="src/ChordLibrary.Core/ChordLibrary.Core.csproj" />
     <Project Path="src/ChordLibrary.Native/ChordLibrary.Native.csproj" />
     <Project Path="src/ChordLibrary.Preview/ChordLibrary.Preview.csproj" />
+    <Project Path="src/ChordLibrary.Scanner/ChordLibrary.Scanner.csproj" />
     <Project Path="src/ChordLibrary.Shared/ChordLibrary.Shared.csproj" />
   </Folder>
   <Folder Name="/supabase/" />

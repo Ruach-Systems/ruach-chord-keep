@@ -18,6 +18,9 @@
     <!-- Exercise the actual page with real MAUI controls and a simulated native handler. -->
     <Compile Include="../../src/ChordLibrary.Native/Platforms/Android/QrScannerPage.cs" Link="QrScannerPage.cs" />
     <ProjectReference Include="../../src/ChordLibrary.Shared/ChordLibrary.Shared.csproj" />
+    <ProjectReference Include="../../src/ChordLibrary.Scanner/ChordLibrary.Scanner.csproj" />
+    <None Include="../../src/ChordLibrary.Shared/wwwroot/fonts/Inter-Variable.ttf" Link="Handwriting/Inter.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Handwriting/*.png" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../src/ChordLibrary.Native/NativePerformanceOutput.cs" Link="NativePerformanceOutput.cs" />
   </ItemGroup>
 </Project>

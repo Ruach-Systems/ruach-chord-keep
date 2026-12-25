@@ -11,5 +11,11 @@ public class MainApplication : MauiApplication
 	{
 	}
 
+	public override void OnCreate()
+	{
+		base.OnCreate();
+		if (CacheDir?.AbsolutePath is { } cache) MainActivity.RemoveInterruptedCaptures(cache);
+	}
+
 	protected override MauiApp CreateMauiApp() => MauiProgram.CreateMauiApp();
 }

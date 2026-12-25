@@ -1,5 +1,7 @@
 # ChordKeep — .NET MAUI Blazor Hybrid
 
+[Scan handwritten chord sheets](docs/handwriting.md) in the native apps with **Add a song → Scan sheet**. Review the page and correct the text before saving. Recognition works offline, with optional local examples per writer.
+
 [Performance mode](docs/performance-mode.md) provides a focused live reader for songs and setlists, with a stable session, saved display settings, keyboard pedal controls, optional timed advancement, full screen and native second-screen output.
 
 **ChordKeep** is a RUACH product for keeping chord sheets and arranging setlists, formerly named Chord Library. The approved Royal Folio crown-and-musical-folio emblem is its distinct app logo. See [identity and upgrade compatibility](docs/identity.md) and [platform asset kit](branding/chordkeep/README.md).

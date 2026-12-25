@@ -924,6 +924,7 @@
   }
 
   function handleAppBack() {
+    if (window.SheetScanner?.back()) return true;
     if (performanceView?.active) return performanceView.back();
     if (dom.setlistSongs?._sorter?.cancel()) return true;
     const visible = element => element && !element.classList.contains('hidden');
@@ -1104,6 +1105,7 @@
   }
 
   function closeSongModal() {
+    window.SheetScanner?.reset();
     stopQrScan();
     closeScannerOverlay();
     closeModalWithFocusTrap(dom.songModal);
@@ -3087,7 +3089,7 @@
 
     // Keyboard navigation
     document.addEventListener('keydown', (e) => {
-      if ($('library-root')?.inert || $('perf-sheet')) return;
+      if ($('library-root')?.inert || $('perf-sheet') || $('sheet-scan')?.open) return;
       // Close modals on Escape (except song modal to prevent accidental loss of input)
       if (e.key === 'Escape') {
         if (dismissConfirmation()) { e.preventDefault(); return; }
@@ -3489,6 +3491,7 @@
   }
 
   function init() {
+    SheetScanner.bind(dom.songContentInput);
     $('btn-song-performance').onclick = () => startPerformance(false);
     $('btn-setlist-performance').onclick = () => startPerformance(true);
     NativeBridge.registerAppLifecycle({

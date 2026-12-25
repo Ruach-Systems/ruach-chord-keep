@@ -267,6 +267,7 @@
       nativePlatform = options?.native === true;
       if (Number.isSafeInteger(options?.maxBackupBytes) && options.maxBackupBytes > 0)
         maxBackupBytes = options.maxBackupBytes;
+      document.getElementById('btn-scan-sheet')?.classList.toggle('hidden', !nativePlatform || options?.handwriting !== true);
       qrImportSupported = nativePlatform && options?.qrImport === true;
       const versionLabel = document.getElementById('app-version');
       const version = typeof options?.appVersion === 'string' ? options.appVersion.trim() : '';
@@ -342,6 +343,14 @@
     async pickSongFile() {
       return await requireBridge().invokeMethodAsync('PickSongFile');
     },
+    scanHandwriting(id, camera, personal, writer) {
+      return requireBridge().invokeMethodAsync('ScanHandwriting', id, camera, personal, writer);
+    },
+    acceptHandwriting(id, corrections) {
+      return requireBridge().invokeMethodAsync('AcceptHandwriting', id, corrections);
+    },
+    cancelHandwriting(id) { return requireBridge().invokeMethodAsync('CancelHandwriting', id); },
+    forgetHandwriting(writer) { return requireBridge().invokeMethodAsync('ForgetHandwriting', writer); },
     async scanQr() {
       if (!qrImportSupported) return null;
       return await requireBridge().invokeMethodAsync('ScanQr');

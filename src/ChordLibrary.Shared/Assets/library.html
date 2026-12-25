@@ -557,6 +557,53 @@
   </div>
 
   <!-- Song Modal -->
+  <dialog id="sheet-scan" aria-labelledby="scan-title">
+    <header>
+      <h3 id="scan-title">Scan a chord sheet</h3>
+      <button id="scan-close" class="btn btn-secondary" type="button" aria-label="Close scanner">×</button>
+    </header>
+    <section id="scan-start">
+      <p>Use dark ink on light paper. Fill the frame, keep the page upright and leave a little space between lines.</p>
+      <div class="scan-actions">
+        <button id="scan-camera" class="btn btn-primary" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h4l2-3h6l2 3h4v14H3Z"/><circle cx="12" cy="13" r="4"/></svg>
+          Take photo
+        </button>
+        <button id="scan-image" class="btn btn-secondary" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m4 19 5-5 3 3 4-6 5 7"/></svg>
+          Choose image
+        </button>
+      </div>
+      <div class="scan-personal">
+        <label><input id="scan-personal" type="checkbox"> Use personal examples</label>
+        <p class="scan-caption">Optional. Compare similar marks with corrections kept on this device.</p>
+        <div id="scan-profile" hidden>
+          <label id="scan-writer-label">Local writer name
+            <input id="scan-writer" maxlength="64" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Use the same name next time">
+          </label>
+          <p class="scan-caption" id="scan-scope"></p>
+          <button class="btn btn-secondary" id="scan-clear" type="button">Clear examples</button>
+        </div>
+      </div>
+      <p class="scan-caption">Recognition runs offline. Photos and examples stay on this device. Only the song you choose to save follows your library’s sync settings.</p>
+    </section>
+    <section id="scan-review" hidden>
+      <div class="scan-label-row"><strong>Scanned page</strong><button id="scan-zoom" class="btn btn-secondary" type="button" aria-pressed="false">Zoom in</button></div>
+      <div id="scan-picture" tabindex="0" aria-label="Scanned page preview"><img id="scan-preview" alt="Your scanned handwriting"><div id="scan-band" hidden></div></div>
+      <div class="scan-label-row"><label for="scan-editor">Check the text</label><span class="scan-caption" id="scan-count"></span></div>
+      <div id="scan-flags" aria-label="Lines to check"></div>
+      <textarea id="scan-editor" rows="6" maxlength="1000000" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
+      <p id="scan-tip" class="scan-caption">Check all chords, punctuation and spacing. You can edit any line.</p>
+      <label id="scan-learn-label" hidden><input id="scan-learn" type="checkbox"> Remember my corrections on this device</label>
+      <p id="scan-learn-note" class="scan-caption" hidden>Only replacements with matching line and group counts can be learned.</p>
+    </section>
+    <p id="scan-status" role="status" aria-live="polite" hidden></p>
+    <footer id="scan-footer" hidden>
+      <button type="button" class="btn btn-secondary" id="scan-retake">Scan again</button>
+      <button type="button" class="btn btn-primary" id="scan-accept">Use text</button>
+    </footer>
+  </dialog>
+
   <div class="modal hidden" id="song-modal" role="dialog" aria-modal="true" aria-labelledby="song-modal-title">
     <div class="modal-backdrop"></div>
     <div class="modal-content modal-song">
@@ -590,7 +637,7 @@
           </span>
           <div>
             <strong id="song-import-title">Import instead</strong>
-            <span>Load a saved song file or scan one from another device.</span>
+            <span id="song-import-hint">Load a saved song file or scan one from another device.</span>
           </div>
         </div>
         <div class="import-song-row">
@@ -601,6 +648,12 @@
               <path d="M5 21h14"></path>
             </svg>
             <span>Song file</span>
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-scan-sheet" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d="M7 3H3v4m14-4h4v4M3 17v4h4m14-4v4h-4M7 8h10M7 12h10M7 16h6"></path>
+            </svg>
+            <span>Scan sheet</span>
           </button>
           <button type="button" class="btn btn-secondary btn-sm hidden" id="btn-scan-qr">
             <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">

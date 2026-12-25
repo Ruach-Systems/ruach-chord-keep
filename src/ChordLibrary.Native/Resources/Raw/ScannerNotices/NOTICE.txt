@@ -1,0 +1,31 @@
+ChordKeep offline handwriting scanner
+
+PaddlePaddle Authors — en_PP-OCRv5_mobile_rec_onnx
+https://huggingface.co/PaddlePaddle/en_PP-OCRv5_mobile_rec_onnx
+Revision 3fafbc3b5dcf93dd72add9f48368be8a3a2cd33b
+Licensed under the Apache License, Version 2.0 (Apache-2.0.txt).
+The supplied inference.onnx is embedded unchanged as english.onnx.
+The ordered character dictionary was extracted from inference.yml
+and concatenated into UTF-8 alphabet.txt by ChordKeep.
+
+Handwriting data used in training the chord character recognizer
+Prat, F., Castro, M., Llorens, D., Marzal, A., & Vilar, J. (2008).
+UJI Pen Characters (Version 2) [Dataset]. UCI Machine Learning Repository.
+https://doi.org/10.24432/C5FG8S
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+ChordKeep rasterized, scaled, sheared and varied the stroke widths of
+selected pen traces from 40 training writers, added generated musical
+punctuation, and trained a new convolutional network (glyphs.onnx).
+The associated test images combine separate test writers' characters
+and generated punctuation in rows. This attribution applies to the
+source data in those adaptations. No endorsement is implied.
+
+Microsoft.ML.OnnxRuntime 1.31.1 — Microsoft Corporation
+https://github.com/microsoft/onnxruntime
+See ONNXRuntime.txt (MIT) and ONNXRuntime-dependencies.txt.
+
+SkiaSharp 4.151.1 — Xamarin, Inc. and Microsoft Corporation
+https://github.com/dotnet/SkiaSharp
+See SkiaSharp.txt (MIT) and SkiaSharp-dependencies.txt.
