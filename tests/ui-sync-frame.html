@@ -5,6 +5,6 @@
 // A new test run must inspect the current working files, including cached CSS.
 const fixtureAssetVersion = Date.now();
 document.querySelectorAll('link[rel="stylesheet"]').forEach(link => link.href += '?fixture=' + fixtureAssetVersion);
-for (const file of ['../src/ChordLibrary.Shared/wwwroot/js/native-bridge.js', '../src/ChordLibrary.Shared/wwwroot/js/view-updates.js', 'ui-sync-browser.js'])
+for (const file of ['../src/ChordLibrary.Shared/wwwroot/js/native-bridge.js', '../src/ChordLibrary.Shared/wwwroot/js/loader.js', 'ui-sync-browser.js'])
   document.write('<script src="' + file + '?fixture=' + fixtureAssetVersion + '"><\/script>');
 </script></body></html>

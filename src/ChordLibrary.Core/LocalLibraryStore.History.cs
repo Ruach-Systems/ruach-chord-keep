@@ -34,7 +34,7 @@ public sealed partial class LocalLibraryStore
 
     // History is queried separately: normal sync never reads the historical payloads.
     public Task<List<SongHistoryEntry>> ReadSongHistoryAsync(string profile, string songId, CancellationToken ct = default) =>
-        WithHistoryDatabaseAsync(profile, false, (db, tx) =>
+        WithProfileDatabaseAsync(profile, false, (db, tx) =>
         {
             var entries = new List<SongHistoryEntry>();
             using var command = Command(db, tx, "SELECT version,saved_at,payload_json FROM song_history WHERE song_id=$id ORDER BY version DESC LIMIT 30", ("$id", songId));
@@ -48,7 +48,7 @@ public sealed partial class LocalLibraryStore
         }, ct);
 
     public Task RestoreSongHistoryAsync(string profile, string songId, long version, CancellationToken ct = default) =>
-        WithHistoryDatabaseAsync(profile, true, (db, tx) =>
+        WithProfileDatabaseAsync(profile, true, (db, tx) =>
         {
             using var command = Command(db, tx, "SELECT payload_json FROM song_history WHERE song_id=$id AND version=$version", ("$id", songId), ("$version", version));
             var json = command.ExecuteScalar() as string ?? throw new InvalidOperationException("This version is no longer available on this device.");
@@ -70,7 +70,7 @@ public sealed partial class LocalLibraryStore
         }, ct);
 
     public Task<LocalSyncStatus> ReadLocalSyncStatusAsync(string profile, CancellationToken ct = default) =>
-        WithHistoryDatabaseAsync(profile, false, (db, tx) =>
+        WithProfileDatabaseAsync(profile, false, (db, tx) =>
         {
             var count = Convert.ToInt32(Scalar(db, tx, "SELECT COUNT(*) FROM pending_changes"));
             var checkedAt = Scalar(db, tx, "SELECT last_checked FROM sync_status WHERE id=1");
@@ -78,32 +78,10 @@ public sealed partial class LocalLibraryStore
         }, ct);
 
     public Task MarkCloudCheckedAsync(string profile, CancellationToken ct = default) =>
-        WithHistoryDatabaseAsync(profile, true, (db, tx) =>
+        WithProfileDatabaseAsync(profile, true, (db, tx) =>
         {
             Execute(db, tx, "INSERT INTO sync_status(id,last_checked) VALUES(1,$time) ON CONFLICT(id) DO UPDATE SET last_checked=excluded.last_checked",
                 ("$time", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
             return true;
         }, ct);
-
-    private async Task<T> WithHistoryDatabaseAsync<T>(string profile, bool write, Func<SqliteConnection, SqliteTransaction, T> operation, CancellationToken ct)
-    {
-        var path = ProfilePath(profile);
-        var gate = Gates.GetOrAdd(path, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            return await Task.Run(async () =>
-            {
-                using var db = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, ForeignKeys = true, Pooling = false, DefaultTimeout = 10 }.ToString());
-                db.Open();
-                await InitializeDatabaseAsync(db, path, ct).ConfigureAwait(false);
-                using var tx = db.BeginTransaction(deferred: !write);
-                var result = operation(db, tx);
-                ct.ThrowIfCancellationRequested();
-                tx.Commit();
-                return result;
-            }, ct).ConfigureAwait(false);
-        }
-        finally { gate.Release(); }
-    }
 }

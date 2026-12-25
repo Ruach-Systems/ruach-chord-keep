@@ -48,9 +48,7 @@
     document.querySelector('.app-product-logo').src='../src/ChordLibrary.Shared/wwwroot/images/chordkeep.svg';
     await NativeBridge.initialize({ invokeMethodAsync: async () => {} }, { 'chord-library-tour-seen': '2.4', 'chord-library-tour-features-seen': '2.4' });
     NativeBridge.configure({ native: false });
-    for (const file of ['qrcode.js','setlist-sort.js','app.js']) await new Promise((resolve,reject) => {
-      const script = document.createElement('script');script.src='../src/ChordLibrary.Shared/wwwroot/js/'+file+'?v='+Date.now();script.onload=resolve;script.onerror=reject;document.body.appendChild(script);
-    });
+    await libraryLoader.load();
     NativeBridge.replaceSnapshot({ 'chord-library-songs': JSON.stringify([{id:'test',title:'Morning Light',artist:'Studio Collective',content:'C| verse',createdAt:1,updatedAt:1}]),
       'chord-library-setlists':'[]','chord-library-theme':'dark' }, true); await settled();
     await check('adding from home opens the reader with working More and Home controls', async () => {

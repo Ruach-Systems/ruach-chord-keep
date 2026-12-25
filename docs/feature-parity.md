@@ -12,7 +12,7 @@ The original stylesheet forms the basis of `src/ChordLibrary.Shared/wwwroot/css/
 
 ## Implemented mirror
 
-Performance mode adds a stable session snapshot, saved display adjustments, persistent controls, five scroll speeds and foreground-only screen-awake handling. See [Performance mode](performance-mode.md) for behavior, sync boundaries and native-device acceptance.
+Performance mode adds a stable session snapshot, saved display adjustments, keyboard pedal controls, five scroll speeds, optional timed advancement, full screen, native second-screen output and foreground-only screen-awake handling. See [Performance mode](performance-mode.md) for behavior, sync boundaries and native-device acceptance.
 
 | Area | Preserved behavior |
 | --- | --- |
@@ -58,8 +58,8 @@ No actual user export was supplied with the repository. The included JSON fixtur
 ## Local evidence and remaining verification
 
 - The viewer markup, styles and logic derive from the inspected source commit, with the documented native refinements.
-- `node --test tests/bridge-tests.cjs` passes 25 regression tests covering chord/notation behavior, transpose bounds, setlist keyboard navigation, QR compatibility, serialized native saving, failed-write retention and retry, account reset, settings refresh, background-refresh guards, deferred UI updates, manual refresh and import/export ordering.
-- `node --check` passes for the adapted `app.js` and `native-bridge.js`.
+- `node --test tests/bridge-tests.cjs tests/performance-tests.cjs` covers chord/notation behavior, transpose bounds, setlist keyboard navigation, QR compatibility, serialized native saving, failed-write retention and retry, account reset, settings refresh, background-refresh guards, deferred UI updates, manual refresh, import/export ordering, Undo, pedal keys and performance navigation.
+- Browser fixtures use the same script loader as the app. See [validation](validation.md) for the tested configurations.
 - .NET import/storage/synchronization tests are under `tests/ChordLibrary.Tests`; their current execution and native/browser runtime results should be recorded in the project's main validation report. The JavaScript checks alone do not establish native runtime or cloud readiness.
 - Windows/Android native file sharing, Android live QR/image scanning, Google OAuth, accessibility and device-specific behavior require runtime verification on the relevant targets. iOS and Mac Catalyst are not enabled build targets in this implementation.
 - The approved Supabase schema and native redirects were installed in project `ykfmjwlouvbapzqlqczw`; hosted SQL checks verified isolation, denied direct writes, conflicts and tombstones. Google provider settings, live authentication, hosted cross-device synchronization and a real user's source export still require verification. See [validation](validation.md).

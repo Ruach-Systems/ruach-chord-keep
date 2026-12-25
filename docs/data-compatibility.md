@@ -41,7 +41,7 @@ The local offline library uses relational SQLite tables; import/export files rem
 | Song QR text | `{ "t": "cl-song", "v": 1, "n": "Title", "a": "Artist", "c": "Chord text" }` | Create a fresh song; warn that the original QR may already have removed lyrics. |
 | Plain song object | `{ "title": "Title", "artist": "Artist", "content": "Chord text" }` | Create a fresh song. |
 
-The current source's full export is defined in `js/app.js:1800–1816`; its single-song export is at `1822–1841`. It accepts legacy playlist backups at `2237–2240`. When both `setlists` and `playlists` are present, `setlists` takes precedence and the new importer reports that choice.
+The shared app writes compact JSON with `exportData` and `exportSingleSong`. The importer accepts legacy playlist backups. When both `setlists` and `playlists` are present, `setlists` takes precedence and the importer reports that choice.
 
 Examples: [version 1 backup](fixtures/original-backup-v1.json) and [version 2 backup](fixtures/original-backup-v2.json).
 
@@ -82,7 +82,11 @@ Setlists contain:
 - Per-song `transposeSteps` and `twoColumn` are data, not global preferences (`app.js:1195–1197`, `2428–2479`). The original UI uses a transpose range of -11 to 11 semitones.
 - Unknown record properties are retained as JSON. Absent optional artist/description/view fields get defaults. Missing timestamps default to zero, with missing `updatedAt` using `createdAt` when present.
 
-The importer validates the complete file before writing any data. Limits are 25 MiB UTF-8 JSON, 10,000 songs and 10,000 setlists, 1,000,000 characters per chord sheet, 1,024 characters per ID, 2,000 characters per title/name/artist, and 10,000 references per setlist. Timestamps must be whole Unix milliseconds within UTC years 0001 through 9999, matching the relational schema. Invalid field types, unsupported versions, malformed records, invalid timestamps, and transposition outside -11 through 11 reject the import without partially saving it. Repeated IDs within one file select the newest timestamp and keep the first occurrence on ties. Deleted records in an import are skipped with a warning.
+The native file reader, browser preview and Core importer accept up to 26,214,528 bytes per backup. This allows the full 25 MiB library plus 128 bytes for the compact version, timestamp and JSON wrapper. New exports use UTF-8 without a byte order mark. The native reader also accepts older files with a byte order mark. The preview transport allows extra space for escaped JSON inside the message, with the same backup limit after decoding.
+
+Imported songs and setlists must fit the 25 MiB local snapshot after merging, normalization and JSON escaping. Saved preferences also count toward the local limit when committing. Selecting a smaller file might still exceed capacity if the destination already contains records.
+
+The importer validates the complete file before writing any data. Limits are 10,000 songs and 10,000 setlists, 1,000,000 characters per chord sheet, 1,024 characters per ID, 2,000 characters per title/name/artist, and 10,000 references per setlist. Timestamps must be whole Unix milliseconds within UTC years 0001 through 9999, matching the relational schema. Invalid field types, unsupported versions, malformed records, invalid timestamps, and transposition outside -11 through 11 reject the import without partially saving it. Repeated IDs within one file select the newest timestamp and keep the first occurrence on ties. Deleted records in an import are skipped with a warning.
 
 The Core import API also supports `regenerateIds: true` for explicitly copying a full backup into a library with fresh record IDs. It remaps all imported setlist references to their new song IDs together. Unresolved references remain unresolved and are reported.
 

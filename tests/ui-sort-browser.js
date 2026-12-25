@@ -39,10 +39,7 @@
     document.querySelector('.app-product-logo').src='../src/ChordLibrary.Shared/wwwroot/images/chordkeep.svg';
     await NativeBridge.initialize({ invokeMethodAsync: async (method, data) => { if (method === 'SaveStorage') saves.push(data); } }, { 'chord-library-tour-seen': '2.4' });
     NativeBridge.configure({ native: false });
-    for (const file of ['qrcode.js', 'setlist-sort.js', 'app.js']) await new Promise((resolve, reject) => {
-      const script = document.createElement('script'); script.src = '../src/ChordLibrary.Shared/wwwroot/js/' + file + '?fixture=' + Date.now();
-      script.onload = resolve; script.onerror = reject; document.body.appendChild(script);
-    });
+    await libraryLoader.load();
     await check('hold on title, artist, number or row padding activates; delete is excluded', async () => {
       for (const selector of ['.setlist-song-title', '.setlist-song-artist', '.setlist-song-number', '.row-padding']) {
         const p = await hold(rows()[0], selector);

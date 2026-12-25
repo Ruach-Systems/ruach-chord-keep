@@ -18,10 +18,26 @@
   const settings = {'chord-library-theme':theme,'chord-library-font-size':'14','chord-library-tour-seen':'2.4','chord-library-tour-features-seen':'2.4'};
   const snapshot = () => ({...settings,'chord-library-songs':JSON.stringify(songs),'chord-library-setlists':JSON.stringify(setlists)});
   let active = false, patches = [];
+  let connected = true, projection = null, fullscreen = false, progress = null, failClose = false;
+  const change = (id,value) => {
+    $(id).value=value;
+    $(id).dispatchEvent(new Event('change'));
+  };
+  const key = (name,extra={}) => $('perf-sheet').dispatchEvent(
+    new KeyboardEvent('keydown',{key:name,bubbles:true,cancelable:true,...extra}));
   try {
     $('app').innerHTML = await (await fetch('../src/ChordLibrary.Shared/Assets/library.html',{cache:'no-store'})).text();
     document.querySelector('.app-product-logo').src='../src/ChordLibrary.Shared/wwwroot/images/chordkeep.svg';
     await NativeBridge.initialize({invokeMethodAsync:async (method,...args) => {
+      if(method==='SetReaderFullscreen') { fullscreen=args[0];return true; }
+      if(method==='ShowReaderOutput') {
+        const [frame,opening]=args;
+        if (!frame && failClose) return false;
+        if (frame && opening!==!projection) throw Error('Only a user action may open a display');
+        projection=connected ? frame : null;
+        return connected || !frame;
+      }
+      if(method==='ScrollReaderOutput') { progress=args[0];return connected; }
       if(method==='ReadPerformanceLibrary') return JSON.parse(JSON.stringify({songs,setlists}));
       if(method==='SetPerformanceActive') {
         active=args[0];
@@ -34,11 +50,8 @@
       }
       if(method==='ApplyPendingRefresh' && !active) { NativeBridge.replaceSnapshot(snapshot());NativeBridge.setRefreshPending(false); }
     }},snapshot());
-    NativeBridge.configure({native:false});
-    for(const file of ['qrcode.js','setlist-sort.js','performance.js','app.js']) await new Promise((resolve,reject)=>{
-      const script=document.createElement('script');script.src='../src/ChordLibrary.Shared/wwwroot/js/'+file+'?v='+Date.now();
-      script.onload=resolve;script.onerror=reject;document.body.append(script);
-    });
+    NativeBridge.configure({native:true});
+    await libraryLoader.load();
     const open = async () => {
       $('home-setlists-list').querySelector('[data-id="set"]').click();
       $('btn-setlist-performance').click();await wait(()=>$('perf-title'));
@@ -134,6 +147,91 @@
       assert($('perf-settings').hidden && active,'Escape did not close settings');
       $('perf-previous').click();
     });
+    await check('pedal pairs ignore held keys, modifiers and settings input',async()=>{
+      $('perf-display').click();
+      $('perf-show-live').click();
+      const dialog=$('perf-settings');
+      assert(dialog.scrollWidth<=dialog.clientWidth+1,'Live controls overflow');
+      change('perf-pedal','page');
+      key('PageDown');
+      assert($('perf-title').textContent==='Morning Light','Turned while in settings');
+      NativeBridge.handleBack();
+      key('PageDown');
+      assert($('perf-title').textContent==='Steady Ground','PageDown did not turn');
+      key('PageDown',{repeat:true});key('PageDown',{ctrlKey:true});
+      assert($('perf-title').textContent==='Steady Ground','Unintentional repeat');
+      key('PageUp');
+      assert($('perf-title').textContent==='Morning Light','PageUp did not turn');
+      $('perf-display').click();
+      change('perf-pedal','off');
+      $('perf-close-settings').click();
+    });
+    await check('fullscreen and second screen use only the current rendered song, detach safely',async()=>{
+      $('perf-display').click();
+      $('perf-show-live').click();
+      assert(!$('perf-output').checked && !$('perf-fullscreen').checked,'Screen options started enabled');
+      $('perf-fullscreen').click();
+      $('perf-output').click();
+      await wait(()=>fullscreen && projection);
+      assert(projection.title==='Morning Light' && projection.text===$('perf-content').textContent,'Wrong output');
+      assert(Object.keys(projection).sort().join(',')==='fontSize,progress,text,title','Unrelated data sent');
+      NativeBridge.handleBack();
+      $('perf-sheet').scrollTop=450;
+      await wait(()=>progress>0 && progress<=1);
+      $('perf-next').click();await wait(()=>projection?.title==='Steady Ground');
+      connected=false;
+      $('perf-previous').click();
+      await wait(()=>!$('perf-output').checked && !projection);
+      assert(active && $('perf-screen-status').textContent.includes('Connect one extended display'),'Disconnect did not release output');
+      connected=true;
+      $('perf-display').click();
+      $('perf-output').click();
+      await wait(()=>projection);
+      failClose=true;
+      $('perf-output').click();
+      await wait(()=>$('perf-output').checked && !$('perf-output').disabled);
+      assert($('perf-screen-status').textContent.includes('Could not confirm'),'Unconfirmed closure reported success');
+      failClose=false;
+      $('perf-output').click();
+      await wait(()=>!projection && !$('perf-output').disabled);
+      $('perf-output').click();
+      await wait(()=>projection);
+      NativeBridge.suspendPerformance();
+      await wait(()=>!projection && !fullscreen && !$('perf-fullscreen').checked);
+      assert(!$('perf-output').checked,'Projection stayed on in background');
+      $('perf-close-settings').click();
+    });
+    await check('setlist timer starts only at the bottom, cancels and advances once',async()=>{
+      $('perf-display').click();
+      $('perf-show-live').click();
+      assert($('perf-delay').value==='0','Automatic advance not opt-in');
+      change('perf-delay','3');
+      $('perf-close-settings').click();
+      const finish=async()=>{
+        $('perf-sheet').scrollTop=$('perf-sheet').scrollHeight-$('perf-sheet').clientHeight-3;
+        $('perf-play').click();
+        await wait(()=>!$('perf-advance').hidden);
+        assert($('perf-play').getAttribute('aria-label')==='Cancel next song','Wrong countdown action');
+      };
+      await finish();
+      $('perf-cancel').click();
+      assert($('perf-advance').hidden,'Cancel did not clear timer');
+      await finish();
+      $('perf-play').click();
+      assert($('perf-advance').hidden && $('perf-play').title==='Start auto-scroll','Play did not cancel timer');
+      await finish();
+      NativeBridge.suspendPerformance();
+      assert($('perf-advance').hidden,'Background did not cancel timer');
+      await finish();
+      await wait(()=>$('perf-title').textContent==='Steady Ground');
+      assert($('perf-advance').hidden && $('perf-play').getAttribute('aria-pressed')==='false','New song was not paused');
+      $('perf-next').click();
+      $('perf-sheet').scrollTop=$('perf-sheet').scrollHeight-$('perf-sheet').clientHeight-3;
+      $('perf-play').click();
+      await wait(()=>$('perf-play').getAttribute('aria-pressed')==='false');
+      assert($('perf-advance').hidden && $('perf-next').disabled,'Final song wrapped');
+      $('perf-previous').click();$('perf-previous').click();
+    });
     await check('Back exits, applies cloud updates and releases background',async()=>{
       NativeBridge.handleBack();await wait(()=>!$('perf-title'));
       assert(!active && !document.querySelector('.app').inert,'Session not released');
@@ -145,6 +243,7 @@
       $('home-songs-list').querySelector('[data-id="a"]').click();
       $('btn-song-performance').click();await wait(()=>$('perf-title'));
       assert($('perf-previous').hidden && $('perf-next').hidden,'Standalone navigation visible');
+      assert($('perf-pedal').parentElement.hidden && $('perf-delay').parentElement.hidden,'Standalone setlist options visible');
       songs=songs.filter(s=>s.id!=='a');
       $('perf-display').click();$('perf-font').value='20';$('perf-font').dispatchEvent(new Event('change'));
       await wait(()=>$('perf-notice').textContent.includes('removed'));

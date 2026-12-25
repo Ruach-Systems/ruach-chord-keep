@@ -1,5 +1,25 @@
 # Validation
 
+## Sync repairs, backups and live controls (unreleased)
+
+- All **275 .NET tests** passed across Core (128), Shared (38), Native (15) and simulated Supabase (94). Cases cover a deleted song followed by a newer or deleted setlist, restoration during pagination and revision conflicts, clock skew, exact-limit backup round trips, invalid text, large display patches and display lifecycle failures.
+- All **48 JavaScript tests** passed. Syntax checks passed for 16 scripts. Undo preserves a newly opened editor and repeated setlist occurrences.
+- **223 browser checks** passed across 13 fixture configurations. Chord editing passed 16 checks at each of four sizes. Sync passed 24, sorting passed 17 and Performance mode passed 12 at each of three sizes. Widths included 320, 414 and 1280 pixels. The extra chord layout was 414 × 360 and the shortest performance layout was 320 × 360. The reader checks included the pedal mapping, countdown cancellation and a simulated second screen with a failed close and retry.
+- In the Blazor preview, a disposable SQLite profile retained a song's saved 18 px font size after exiting Performance mode and reloading.
+- Windows Debug and preview builds and Android Debug compilation (`-t:Compile`) finished with zero warnings or errors. The native dependency graph resolved `Microsoft.Extensions.Validation` 10.0.16. NuGet reported no known vulnerable packages across eight projects, including transitive packages. This package check excludes the machine's shared runtime. The local preview used the installed ASP.NET Core 10.0.11.
+- Physical pedal input, power management, system bars, external displays and hosted multi-device sync still need acceptance testing. See [Performance mode](performance-mode.md#verification). No hosted schema changes were needed.
+
+### Local display write timings
+
+Local Debug measurements of one display-setting change with all songs pending upload. Each result is the median of five writes after one warmup. The test used synthetic text and an isolated SQLite profile. Timings cover the local store operation only.
+
+| Library | Previous median | Updated median |
+| --- | ---: | ---: |
+| 2,000 songs × 512 characters | 270 ms | 8.2 ms |
+| 5,000 songs × 1,500 characters | 434 ms | 62.2 ms |
+
+Display patches now update one song and its pending upload in the same transaction. Size checks still account for the full library and use exact validation near the limit. Real device latency depends on storage, text escaping, library contents and other activity.
+
 ## Performance mode — October 21, 2026 (unreleased)
 
 - Added a copied, in-memory performance session for songs/setlists, persistent controls, bounded navigation, independent duplicate-entry scroll positions, five elapsed-time scroll speeds, focus containment and native foreground screen-awake handling. Native suspension and WebView visibility/blur pause scrolling.

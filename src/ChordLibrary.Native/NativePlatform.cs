@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using ChordLibrary.Core;
 using ChordLibrary.Core.Supabase;
 using ChordLibrary.Shared;
 using SkiaSharp;
@@ -13,20 +14,23 @@ public sealed class NativeSecretStore : ISecretStore
 }
 public sealed class NativePlatform : IAppPlatform
 {
-    private bool performanceActive;
-    private bool foreground = true;
-    public Task SetPerformanceActiveAsync(bool active)
+    private readonly NativePerformanceOutput reader = new(new ReaderDisplay());
+    public Task SetPerformanceActiveAsync(bool active) => MainThread.InvokeOnMainThreadAsync(() =>
     {
-        performanceActive = active;
-        return UpdateAwakeAsync();
-    }
-    public Task SetForegroundAsync(bool active)
+        reader.SetActive(active);
+        DeviceDisplay.Current.KeepScreenOn = reader.KeepAwake;
+    });
+    public Task SetForegroundAsync(bool active) => MainThread.InvokeOnMainThreadAsync(() =>
     {
-        foreground = active;
-        return UpdateAwakeAsync();
-    }
-    private Task UpdateAwakeAsync() => MainThread.InvokeOnMainThreadAsync(() =>
-        DeviceDisplay.Current.KeepScreenOn = performanceActive && foreground);
+        reader.SetForeground(active);
+        DeviceDisplay.Current.KeepScreenOn = reader.KeepAwake;
+    });
+    public Task<bool> SetReaderFullscreenAsync(bool enabled) =>
+        MainThread.InvokeOnMainThreadAsync(() => reader.SetFullscreen(enabled));
+    public Task<bool> ShowReaderOutputAsync(ReaderOutput? output, bool opening) =>
+        MainThread.InvokeOnMainThreadAsync(() => reader.Show(output, opening));
+    public Task<bool> ScrollReaderOutputAsync(double progress) =>
+        MainThread.InvokeOnMainThreadAsync(() => reader.Scroll(progress));
     public string DataDirectory => Path.Combine(FileSystem.AppDataDirectory, "library");
     public bool IsNative => true;
     public string AppVersion => AppInfo.Current.VersionString;
@@ -40,10 +44,7 @@ public sealed class NativePlatform : IAppPlatform
         var file = await MainThread.InvokeOnMainThreadAsync(() => FilePicker.Default.PickAsync(new PickOptions { PickerTitle = "Import ChordKeep backup", FileTypes = new FilePickerFileType(new Dictionary<DevicePlatform, IEnumerable<string>> { [DevicePlatform.WinUI] = [".json"], [DevicePlatform.Android] = ["application/json", "text/plain", "application/octet-stream"] }) }));
         if (file is null) return null;
         await using var stream = await file.OpenReadAsync();
-        using var reader = new StreamReader(stream, Encoding.UTF8, true);
-        var buffer = new char[8192]; var text = new StringBuilder(); int count;
-        while ((count = await reader.ReadAsync(buffer)) > 0) { if (text.Length + count > 20 * 1024 * 1024) throw new InvalidOperationException("The backup is larger than 20 MB. Split it into smaller backups first."); text.Append(buffer, 0, count); }
-        return text.ToString();
+        return await LibraryBackup.ReadAsync(stream);
     }
     public async Task ExportAsync(string filename, string json)
     {
@@ -51,7 +52,8 @@ public sealed class NativePlatform : IAppPlatform
         foreach (var character in Path.GetInvalidFileNameChars()) name = name.Replace(character, '_');
         if (string.IsNullOrWhiteSpace(name)) name = "chordkeep-backup.json";
         var folder = Path.Combine(FileSystem.CacheDirectory, "exports"); Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, name); await File.WriteAllTextAsync(path, json, Encoding.UTF8);
+        var path = Path.Combine(folder, name);
+        await File.WriteAllTextAsync(path, json); // UTF-8 without an extra BOM.
         await MainThread.InvokeOnMainThreadAsync(() => Share.Default.RequestAsync(new ShareFileRequest("Export ChordKeep", new ShareFile(path, "application/json"))));
     }
     public bool SupportsQrImport => DeviceInfo.Platform == DevicePlatform.Android;

@@ -13,6 +13,18 @@ const viewSource = fs.readFileSync(path.join(scripts, 'view-updates.js'), 'utf8'
 const sortContext = vm.createContext({ window: {} });
 vm.runInContext(fs.readFileSync(path.join(scripts, 'setlist-sort.js'), 'utf8'), sortContext);
 const sorter = sortContext.window.SetlistSort;
+vm.runInContext(fs.readFileSync(path.join(scripts, 'setlist-members.js'), 'utf8'),sortContext);
+const SetlistMembers = sortContext.window.SetlistMembers;
+
+test('large setlists resolve by ID and retain visible and stored positions', () => {
+  const library = Array.from({length:10000}, (_,i) => ({id:String(i)}));
+  const {songs,ids,indices} = SetlistMembers.resolve(library,['9999','missing','0','9999']);
+  assert.equal(songs[0],library[9999]);
+  assert.deepEqual([...indices],[0,2,3]);
+  assert.equal(SetlistMembers.position(ids,'9999',2),2);
+  assert.equal(SetlistMembers.position(ids,'9999',1),0);
+  assert.equal(SetlistMembers.position(ids,'missing',1),-1);
+});
 
 test('sorting targets entire rows and gaps using layout centers', () => {
   for (const [y, expected] of [[-20, 0], [49, 0], [50, 1], [99, 1], [150, 2], [400, 3]])
@@ -56,7 +68,7 @@ test('all shipped JavaScript parses, including the loader dependency order', () 
   for (const file of fs.readdirSync(scripts).filter(file => file.endsWith('.js'))) {
     new vm.Script(fs.readFileSync(path.join(scripts, file), 'utf8'), { filename: file });
   }
-  assert.match(fs.readFileSync(path.join(scripts, 'loader.js'), 'utf8'), /'view-updates.js', 'performance.js', 'app.js'/);
+  assert.match(fs.readFileSync(path.join(scripts, 'loader.js'), 'utf8'), /'view-updates.js', 'reader-output.js', 'performance.js', 'app.js'/);
 });
 
 function viewContext() {
@@ -83,7 +95,7 @@ function snapshotContext(songId = null, setlistId = null, index = -1) {
   view.preserveView = callback => callback();
   view.announceSync = count => calls.push('announce:' + count);
   const context = vm.createContext({
-    LibraryView: view,
+    LibraryView: view, SetlistMembers,
     $: () => ({ classList: { add() {} } }),
     ...Object.fromEntries(['renderSongList', 'renderSetlistList', 'renderSongDetail',
       'renderSetlistDetail', 'renderHomeDashboard', 'updateSongNavigation', 'finishInlineEditState',
@@ -143,16 +155,10 @@ function sourceFunction(name) {
 }
 
 function musicContext() {
-  const context = vm.createContext({});
-  const constants = appSource.slice(appSource.indexOf('  const NOTES ='),
-    appSource.indexOf("  const SONG_QR_VERSION = 1;") + '  const SONG_QR_VERSION = 1;'.length);
-  const names = ['transposeNote', 'transposeText', 'convertNoteNotation', 'applyNotationPreference',
-    'highlightChords', 'normalizeSongPayload', 'extractSongFromParsedData',
-    'compressForQr', 'stripLyricsFromLine', 'clampFontSize'];
-  vm.runInContext(constants + '\nconst MIN_FONT_SIZE = 10, MAX_FONT_SIZE = 24;\n' +
-    "let notationPref = 'original';\n" + names.map(sourceFunction).join('\n') +
-    '\nglobalThis.setNotation = value => notationPref = value;', context);
-  return context;
+  const context = vm.createContext({window:{}});
+  vm.runInContext(fs.readFileSync(path.join(scripts,'chord-sheet.js'),'utf8'),context);
+  vm.runInContext('const MIN_FONT_SIZE = 10, MAX_FONT_SIZE = 24;\n' + sourceFunction('clampFontSize'),context);
+  return {...context.window.ChordSheet, clampFontSize:context.clampFontSize};
 }
 
 test('transposition preserves quality, slash bass and existing flat spelling', () => {
@@ -172,11 +178,8 @@ test('transposition preserves quality, slash bass and existing flat spelling', (
 test('sharp/flat preference transforms roots and bass without changing source text', () => {
   const music = musicContext();
   const original = 'C#/G# D#m7 A#';
-  music.setNotation('flat');
-  assert.equal(music.applyNotationPreference(original), 'Db/Ab Ebm7 Bb');
-  music.setNotation('sharp');
-  assert.equal(music.applyNotationPreference('Db/Ab Ebm7 Bb'), original);
-  music.setNotation('original');
+  assert.equal(music.applyNotationPreference(original,'flat'), 'Db/Ab Ebm7 Bb');
+  assert.equal(music.applyNotationPreference('Db/Ab Ebm7 Bb','sharp'), original);
   assert.equal(music.applyNotationPreference(original), original);
   assert.equal(music.highlightChords('[Chorus] [Bridge] [C#m7/G#] <script>'),
     '<span class="bracket-command">[Chorus]</span> <span class="bracket-command">[Bridge]</span> ' +
@@ -225,7 +228,7 @@ test('setlist keyboard navigation is bounded and does not also run when a sideba
   let selectedTab = 'songs';
   const libraryRoot = { inert: false };
   const context = vm.createContext({
-    dom: { songContentSection: { scrollTop: 7 } },
+    SetlistMembers, dom: { songContentSection: { scrollTop: 7 } },
     document: { addEventListener: (event, callback) => { handlers[event] = callback; },
       querySelector: () => ({ focus() {} }) },
     $$: () => tabs,
@@ -515,13 +518,13 @@ test('account reset clears source editor, selections and previous undo callback'
     "let inlineEditDraft = 'private unsaved song', selectedSongId = 'a', selectedSetlistId = 'b';\n" +
     "let lastSavedInlinePosition = { songId: 'a', offset: 9 }, inlineCaretOnBlur = {};\n" +
     "let viewingSetlistSongIndex = 1, viewingFromSetlistId = 'b', editingSongId = 'a', editingSetlistId = 'b';\n" +
-    'let transposeSteps = 7, undoTimer = 123, undoData = {};\n' +
+    'let transposeSteps = 7, undoTimer = 123;\n' +
     sourceFunction('finishInlineEditState') + '\n' + sourceFunction('resetNativeAccount') +
     '\nresetNativeAccount();\n' +
     'globalThis.result = { inlineEditingSongId, inlineEditDraft, lastSavedInlinePosition, inlineCaretOnBlur, selectedSongId, selectedSetlistId, ' +
-    'viewingSetlistSongIndex, viewingFromSetlistId, editingSongId, editingSetlistId, transposeSteps, undoTimer, undoData };', context);
+    'viewingSetlistSongIndex, viewingFromSetlistId, editingSongId, editingSetlistId, transposeSteps, undoTimer };', context);
   for (const key of ['inlineEditingSongId', 'lastSavedInlinePosition', 'inlineCaretOnBlur', 'selectedSongId', 'selectedSetlistId', 'viewingFromSetlistId',
-    'editingSongId', 'editingSetlistId', 'undoTimer', 'undoData']) assert.equal(context.result[key], null, key);
+    'editingSongId', 'editingSetlistId', 'undoTimer']) assert.equal(context.result[key], null, key);
   assert.equal(context.result.inlineEditDraft, '');
   assert.equal(context.result.viewingSetlistSongIndex, -1);
   assert.equal(context.result.transposeSteps, 0);
@@ -685,4 +688,145 @@ test('sync summary uses plain text, reports last check and resets on account cha
   host.context.NativeBridge.setAccount({signedIn:false,status:'offline',statusTitle:'Saved on this device'});
   assert.equal(summary.textContent, 'Saved on this device');
   assert.doesNotMatch(indicator.title, /today|pending/);
+});
+
+function undoScenario() {
+  const ui = { classList: {remove(){}, add(){}, contains:()=>false}, focus(){} };
+  const ctx = vm.createContext({
+    songs: [{id:'a', title:'A', content:'old', transposeSteps:2, updatedAt:150}],
+    setlists: [{id:'s', name:'S', songIds:['a','b','a'], updatedAt:160},
+      {id:'other', name:'Other', songIds:['b'], updatedAt:120}],
+    selectedSongId:'a', selectedSetlistId:'s', transposeSteps:2, viewingSetlistSongIndex:-1,
+    SetlistMembers, inlineEditingSongId:null, viewingFromSetlistId:'s', updateSongNavigation(){},
+    Date:{now:()=>100}, dom:{emptyState:ui,setlistDetail:ui,transposeReset:ui},
+    openConfirmModal:(_,callback)=>callback(), showUndoToast:(_,callback)=>ctx.undo=callback,
+    transposeText:()=> 'new', setTimeout(){}, announce(){}, saveSongs(){}, saveSetlists(){},
+    renderSongDetail(){}, renderSongList(){}, renderSetlistList(){}, renderSetlistDetail(){}
+  });
+  const functions = ['deleteSong','deleteSetlist','acceptTranspositionAsBase'];
+  functions.push('nextEditTime');
+  vm.runInContext(functions.map(sourceFunction).join('\n'),ctx);
+  return ctx;
+}
+
+test('Undo creates newer song and membership edits, preserving duplicates and unrelated changes', () => {
+  const ctx=undoScenario();
+  ctx.deleteSong('a');
+  assert.deepEqual([...ctx.setlists[0].songIds],['b']);
+  ctx.setlists[1].songIds.push('c');
+  ctx.undo();
+  assert.ok(ctx.songs[0].updatedAt > 150);
+  assert.ok(ctx.setlists[0].updatedAt > 160);
+  assert.deepEqual([...ctx.setlists[0].songIds],['a','b','a']);
+  assert.deepEqual([...ctx.setlists[1].songIds],['b','c']);
+  assert.equal(ctx.setlists[1].updatedAt,120);
+});
+
+test('Undo restores only removed positions when setlist has since changed', () => {
+  const ctx=undoScenario();
+  ctx.deleteSong('a');
+  ctx.setlists[0].songIds.push('c');
+  ctx.undo();
+  assert.deepEqual([...ctx.setlists[0].songIds],['a','b','a','c']);
+});
+
+test('Undo of a setlist deletion and base transposition advances time even if the clock lags', () => {
+  const ctx=undoScenario();
+  ctx.deleteSetlist('s');
+  ctx.undo();
+  assert.ok(ctx.setlists.find(s=>s.id==='s').updatedAt > 160);
+  ctx.acceptTranspositionAsBase();
+  const accepted = ctx.songs[0].updatedAt;
+  assert.ok(accepted > 150);
+  ctx.undo();
+  assert.equal(ctx.songs[0].content,'old');
+  assert.equal(ctx.songs[0].transposeSteps,2);
+  assert.ok(ctx.songs[0].updatedAt > accepted);
+});
+
+test('Undo never discards a newer edit of the transposed content', () => {
+  const ctx=undoScenario();
+  ctx.acceptTranspositionAsBase();
+  ctx.songs[0].content='latest edit';
+  assert.equal(ctx.undo(),false);
+  assert.equal(ctx.songs[0].content,'latest edit');
+});
+
+test('Undo retains the selected duplicate when restoring setlist entries before it', () => {
+  const ctx=undoScenario();
+  ctx.songs.push({id:'b',title:'B'});
+  ctx.setlists[0].songIds=['a','missing','b','a','b'];
+  ctx.deleteSong('a');
+  ctx.selectedSongId=ctx.inlineEditingSongId='b';
+  ctx.viewingSetlistSongIndex=1;
+  ctx.renderSongDetail=()=>assert.fail('Draft would have been replaced');
+  ctx.undo();
+  assert.deepEqual([...ctx.setlists[0].songIds],['a','missing','b','a','b']);
+  assert.equal(ctx.viewingSetlistSongIndex,3);
+});
+
+test('Undo keeps a different song and its inline editor open', () => {
+  for (const action of ['deleteSong','deleteSetlist','acceptTranspositionAsBase']) {
+    const ctx=undoScenario();
+    ctx.songs.push({id:'b', title:'B'});
+    ctx[action](action==='deleteSetlist'?'s':'a');
+    ctx.selectedSongId=ctx.inlineEditingSongId='b';
+    ctx.selectedSetlistId=null;
+    ctx.transposeSteps=4;
+    ctx.renderSongDetail=ctx.renderSetlistDetail=()=>assert.fail('Editor would have been replaced by '+action);
+    ctx.undo();
+    assert.equal(ctx.selectedSongId,'b');
+    assert.equal(ctx.selectedSetlistId,null);
+    assert.equal(ctx.transposeSteps,4);
+    assert.equal(ctx.songs.find(s=>s.id==='a').content,'old');
+    assert.deepEqual([...ctx.setlists.find(s=>s.id==='s').songIds],['a','b','a']);
+  }
+});
+
+test('Undo of accepted transposition respects a new unsaved draft on that song', () => {
+  const ctx=undoScenario();
+  ctx.acceptTranspositionAsBase();
+  ctx.inlineEditingSongId='a';
+  ctx.renderSongDetail=()=>assert.fail('Unsaved draft would have been replaced');
+  assert.equal(ctx.undo(),false);
+  assert.equal(ctx.songs[0].content,'new');
+});
+
+test('browser imports check the configured byte limit before reading a file', async () => {
+  const {context, reference, calls} = bridgeContext();
+  await context.NativeBridge.initialize(reference,{});
+  context.NativeBridge.configure({maxBackupBytes:4});
+  const notices=[];
+  context.showToast=(message,type)=>notices.push(type);
+  context.TextDecoder=TextDecoder;
+  vm.runInContext(['backupFits','readBackupText','importSingleSong','importData'].map(sourceFunction).join('\n'),context);
+  const large={size:5, arrayBuffer:()=>assert.fail('read oversized backup')};
+  await context.importData(large);
+  await context.importSingleSong(large);
+  assert.deepEqual(notices,['error','error']);
+  await context.importData(new Blob(['éé']));
+  assert.equal(calls.at(-1).method,'PreviewImport');
+  assert.equal(calls.at(-1).args[0],'éé');
+  const count=calls.length;
+  await context.importData(new Blob([Uint8Array.of(0xc3,0x28)]));
+  assert.equal(calls.length,count);
+  assert.equal(notices.length,3);
+  assert.equal(await context.readBackupText(new Blob([Uint8Array.of(255,254,233,0)])),'é');
+});
+
+test('backup and single-song exports use compact JSON and preserve Unicode', async () => {
+  const {context,reference,calls}=bridgeContext();
+  await context.NativeBridge.initialize(reference,{});
+  context.songs=[{id:'a',title:'Café',content:'♭\nline two'}];
+  context.setlists=[{id:'s',songIds:['a','a']}];
+  context.showToast=()=>{};
+  vm.runInContext(['exportData','exportSingleSong'].map(sourceFunction).join('\n'),context);
+  await context.exportData();
+  await context.exportSingleSong('a');
+  const [full,single]=calls.filter(c=>c.method==='ExportFile').map(c=>c.args[1]);
+  assert.equal(full,JSON.stringify(JSON.parse(full)));
+  assert.equal(single,JSON.stringify(JSON.parse(single)));
+  assert.deepEqual(JSON.parse(full).songs,context.songs);
+  assert.deepEqual(JSON.parse(full).setlists,context.setlists);
+  assert.deepEqual(JSON.parse(single).song,context.songs[0]);
 });

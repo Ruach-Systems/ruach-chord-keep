@@ -27,11 +27,12 @@ public sealed class LibraryDocument
         var songs = snapshot.GetValueOrDefault(LibraryStorageKeys.Songs, "[]");
         var setlists = snapshot.GetValueOrDefault(LibraryStorageKeys.Setlists,
             snapshot.GetValueOrDefault(LibraryStorageKeys.LegacyPlaylists, "[]"));
-        return LibraryValidation.Validate(new LibraryDocument
+        // ParseRecords already checks collection sizes and returns fresh, validated records.
+        return new LibraryDocument
         {
             Songs = LibraryValidation.ParseRecords(songs, "songs"),
             Setlists = LibraryValidation.ParseRecords(setlists, "setlists")
-        });
+        };
     }
 
     public void WriteTo(IDictionary<string, string> snapshot)
@@ -46,17 +47,24 @@ public sealed class LibraryValidationException(string message) : Exception(messa
 
 public static class LibraryValidation
 {
-    public const int MaximumImportBytes = 25 * 1024 * 1024;
+    public const int MaximumSnapshotBytes = 25 * 1024 * 1024;
+    // Compact v2 wrapper, version and ISO timestamp must fit even when the arrays fill the library.
+    public const int MaximumImportBytes = MaximumSnapshotBytes + 128;
     public const int MaximumRecordsPerCollection = 10_000;
     public const int MaximumContentLength = 1_000_000;
     public const long MinimumTimestampMilliseconds = -62_135_596_800_000;
     public const long MaximumTimestampMilliseconds = 253_402_300_799_999;
     public static readonly JsonDocumentOptions JsonOptions = new() { MaxDepth = 64 };
 
-    public static LibraryDocument Validate(LibraryDocument document)
+    internal static void ValidateCounts(LibraryDocument document)
     {
         if (document.Songs.Count > MaximumRecordsPerCollection || document.Setlists.Count > MaximumRecordsPerCollection)
             throw new LibraryValidationException("A library can contain up to 10,000 songs and 10,000 setlists.");
+    }
+
+    public static LibraryDocument Validate(LibraryDocument document)
+    {
+        ValidateCounts(document);
         return new LibraryDocument
         {
             Songs = document.Songs.Select(x => ValidateRecord(x, "songs")).ToList(),
@@ -111,8 +119,8 @@ public static class LibraryValidation
 
     internal static List<JsonObject> ParseRecords(string json, string collection)
     {
-        if (System.Text.Encoding.UTF8.GetByteCount(json) > MaximumImportBytes)
-            throw new LibraryValidationException("Library data exceeds the 25 MB limit.");
+        if (System.Text.Encoding.UTF8.GetByteCount(json) > MaximumSnapshotBytes)
+            throw new LibraryValidationException("Library data exceeds the 25 MiB limit.");
         try
         {
             if (JsonNode.Parse(json, documentOptions: JsonOptions) is not JsonArray array)

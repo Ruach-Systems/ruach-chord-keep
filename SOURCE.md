@@ -6,7 +6,7 @@ Inspected revision: `230ad36e863f3175438a92520b3a567d516c2afe` (main, feat: refr
 
 - `src/ChordLibrary.Shared/Assets/library.html` is the source body, without external Firebase/script tags; account action text is adapted.
 - `src/ChordLibrary.Shared/wwwroot/css/style.css` is the original stylesheet, unchanged.
-- `src/ChordLibrary.Shared/wwwroot/js/app.js` retains the original interaction/music code with native service adapters and documented fixes.
+- The shared scripts in `src/ChordLibrary.Shared/wwwroot/js/` adapt the original interactions. `app.js` coordinates the UI, `chord-sheet.js` handles chord text, notation and QR data, and `chord-palette.js` handles editor insertion. `setlist-members.js` maps stored references to visible songs. `loader.js` loads these modules in order.
 - `src/ChordLibrary.Shared/wwwroot/js/qrcode.js` retains the bundled QR library, including its existing MIT notice.
 - `src/ChordLibrary.Native/Resources/AppIcon/appicon.png` is `icons/icon-512-v2.png` from the source.
 

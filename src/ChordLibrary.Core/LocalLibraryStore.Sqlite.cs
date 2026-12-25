@@ -17,27 +17,26 @@ public sealed partial class LocalLibraryStore
     private static readonly Field[] SetlistFields = [new("id", "id"), new("name", "name"), new("description", "description"),
         new("createdAt", "created_at", ValueKind.Integer), new("updatedAt", "updated_at", ValueKind.Integer)];
 
-    private static async Task<T> WithDatabaseStateAsync<T>(string path, bool write, Func<PersistedState, T> operation, CancellationToken ct)
+    private async Task<T> WithProfileDatabaseAsync<T>(string profile, bool write, Func<SqliteConnection, SqliteTransaction, T> operation, CancellationToken ct)
     {
+        var path = ProfilePath(profile);
+        var gate = Gates.GetOrAdd(path, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            using var db = new SqliteConnection(new SqliteConnectionStringBuilder
-                { DataSource = path, Mode = SqliteOpenMode.ReadWriteCreate, ForeignKeys = true, Pooling = false, DefaultTimeout = 10 }.ToString());
-            ct.ThrowIfCancellationRequested();
-            db.Open();
-            await InitializeDatabaseAsync(db, path, ct).ConfigureAwait(false);
-            using var transaction = db.BeginTransaction(deferred: !write);
-            var state = ReadDatabase(db, transaction, ct);
-            var before = write ? CloneState(state) : null;
-            var result = operation(state);
-            if (write)
+            // Microsoft.Data.Sqlite performs synchronous I/O. Keep even uncontended calls off the UI thread.
+            return await Task.Run(async () =>
             {
-                ValidateState(state);
-                WriteChanges(db, transaction, before!, state, ct);
-            }
-            ct.ThrowIfCancellationRequested();
-            transaction.Commit();
-            return result;
+                using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+                    { DataSource = path, ForeignKeys = true, Pooling = false, DefaultTimeout = 10 }.ToString());
+                db.Open();
+                await InitializeDatabaseAsync(db, path, ct).ConfigureAwait(false);
+                using var tx = db.BeginTransaction(deferred: !write);
+                var result = operation(db, tx);
+                ct.ThrowIfCancellationRequested();
+                tx.Commit();
+                return result;
+            }, ct).ConfigureAwait(false);
         }
         catch (SqliteException ex) when (ex.SqliteErrorCode is 11 or 26)
         {
@@ -47,6 +46,7 @@ public sealed partial class LocalLibraryStore
         {
             throw new LibraryValidationException("The local database contains damaged JSON fields. It has been preserved.");
         }
+        finally { gate.Release(); }
     }
 
     private static async Task InitializeDatabaseAsync(SqliteConnection db, string path, CancellationToken ct)
@@ -119,9 +119,7 @@ public sealed partial class LocalLibraryStore
             while (reader.Read())
             {
                 ct.ThrowIfCancellationRequested();
-                var change = new PendingLibraryChange { Collection = reader.GetString(0), Id = reader.GetString(1),
-                    Payload = ParseObject(reader.GetString(2)), Deleted = reader.GetInt64(3) != 0,
-                    ExpectedRevision = reader.IsDBNull(4) ? null : reader.GetInt64(4), LocalVersion = reader.GetString(5) };
+                var change = ReadPendingChange(reader);
                 state.PendingChanges.Add(Key(change.Collection, change.Id), change);
             }
         using (var command = Command(db, transaction, "SELECT collection, record_id, remote_revision, modified_at, deleted FROM remote_records"))
@@ -133,17 +131,17 @@ public sealed partial class LocalLibraryStore
                 if (!reader.IsDBNull(3)) state.RemoteModified.Add(key, reader.GetInt64(3));
                 if (reader.GetInt64(4) != 0) state.RemoteDeleted.Add(key);
             }
-        using (var command = Command(db, transaction, "SELECT collection, revision FROM download_checkpoints"))
-        using (var reader = command.ExecuteReader())
-            while (reader.Read()) state.DownloadCursors.Add(reader.GetString(0), reader.GetInt64(1));
+        state.DownloadCursors = ReadDownloadCursors(db, transaction);
         ValidateState(state);
         return state;
     }
 
-    private static List<JsonObject> ReadRecords(SqliteConnection db, SqliteTransaction transaction, string table, Field[] fields, CancellationToken ct)
+    private static List<JsonObject> ReadRecords(SqliteConnection db, SqliteTransaction transaction, string table, Field[] fields, CancellationToken ct, string? id = null)
     {
         var result = new List<JsonObject>();
-        using var command = Command(db, transaction, $"SELECT {string.Join(',', fields.Select(f => f.Column))},extra_json FROM {table} ORDER BY ordinal,id");
+        var select = $"SELECT {string.Join(',', fields.Select(f => f.Column))},extra_json FROM {table}";
+        using var command = id is null ? Command(db, transaction, select + " ORDER BY ordinal,id")
+            : Command(db, transaction, select + " WHERE id=$id", ("$id", id));
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
@@ -168,11 +166,7 @@ public sealed partial class LocalLibraryStore
     {
         state.Snapshot = NormalizeSnapshot(state.Snapshot);
         foreach (var (key, change) in state.PendingChanges)
-        {
-            if (change is null || change.Payload is null || key != Key(change.Collection, change.Id) || string.IsNullOrWhiteSpace(change.LocalVersion) || change.ExpectedRevision is <= 0)
-                throw new LibraryValidationException("The local profile contains damaged pending changes.");
-            ValidateRemote(change.Collection, change.Id, change.Payload, change.Deleted);
-        }
+            ValidatePendingChange(key, change);
         foreach (var key in state.RemoteRevisions.Keys.Union(state.RemoteModified.Keys).Union(state.RemoteDeleted)) SplitKey(key);
         if (state.RemoteRevisions.Values.Any(x => x <= 0) || state.DownloadCursors.Any(x => x.Key is not ("songs" or "setlists") || x.Value < 0)
             || state.RemoteModified.Values.Any(x => x < LibraryValidation.MinimumTimestampMilliseconds || x > LibraryValidation.MaximumTimestampMilliseconds))
@@ -184,7 +178,7 @@ public sealed partial class LocalLibraryStore
         foreach (var key in state.RemoteRevisions.Keys) size += Encoding.UTF8.GetByteCount(key) + 32L;
         foreach (var key in state.RemoteModified.Keys) size += Encoding.UTF8.GetByteCount(key) + 32L;
         foreach (var key in state.RemoteDeleted) size += Encoding.UTF8.GetByteCount(key) + 8L;
-        if (size > LibraryValidation.MaximumImportBytes * 4L) throw new LibraryValidationException("The local profile exceeds the supported storage limit.");
+        if (size > LibraryValidation.MaximumSnapshotBytes * 4L) throw new LibraryValidationException("The local profile exceeds the supported storage limit.");
     }
 
     private static PersistedState CloneState(PersistedState state) => new() {
@@ -234,9 +228,7 @@ public sealed partial class LocalLibraryStore
                 Execute(db, transaction, "DELETE FROM pending_changes WHERE collection=$collection AND record_id=$id", ("$collection", collection), ("$id", id));
             else if (!before.PendingChanges.TryGetValue(key, out var old) || old.LocalVersion != change.LocalVersion || old.ExpectedRevision != change.ExpectedRevision
                 || old.Deleted != change.Deleted || !JsonNode.DeepEquals(old.Payload, change.Payload))
-                Execute(db, transaction, "INSERT INTO pending_changes(collection,record_id,payload_json,deleted,expected_revision,local_version) VALUES($collection,$id,$payload,$deleted,$revision,$version) ON CONFLICT(collection,record_id) DO UPDATE SET payload_json=excluded.payload_json,deleted=excluded.deleted,expected_revision=excluded.expected_revision,local_version=excluded.local_version",
-                    ("$collection", collection), ("$id", id), ("$payload", change.Payload.ToJsonString(SerializerOptions)), ("$deleted", change.Deleted ? 1 : 0),
-                    ("$revision", change.ExpectedRevision), ("$version", change.LocalVersion));
+                WritePendingChange(db, transaction, change);
         }
         foreach (var key in before.RemoteRevisions.Keys.Union(after.RemoteRevisions.Keys).Union(before.RemoteModified.Keys).Union(after.RemoteModified.Keys).Union(before.RemoteDeleted).Union(after.RemoteDeleted))
         {
@@ -257,6 +249,15 @@ public sealed partial class LocalLibraryStore
         if (!priorReferences.SetEquals(SongReferences(next)))
             Execute(db, transaction, "DELETE FROM song_references WHERE NOT EXISTS(SELECT 1 FROM songs WHERE songs.id=song_references.id) AND NOT EXISTS(SELECT 1 FROM setlist_songs WHERE setlist_songs.song_id=song_references.id)");
     }
+
+    private static void WritePendingChange(SqliteConnection db, SqliteTransaction tx, PendingLibraryChange change) =>
+        Execute(db, tx, """
+            INSERT INTO pending_changes(collection,record_id,payload_json,deleted,expected_revision,local_version)
+            VALUES($collection,$id,$payload,$deleted,$revision,$version)
+            ON CONFLICT(collection,record_id) DO UPDATE SET payload_json=excluded.payload_json, deleted=excluded.deleted,
+                expected_revision=excluded.expected_revision, local_version=excluded.local_version
+            """, ("$collection", change.Collection), ("$id", change.Id), ("$payload", change.Payload.ToJsonString(SerializerOptions)),
+            ("$deleted", change.Deleted ? 1 : 0), ("$revision", change.ExpectedRevision), ("$version", change.LocalVersion));
 
     private static void WriteRecords(SqliteConnection db, SqliteTransaction transaction, string table, Field[] fields, List<JsonObject> prior, List<JsonObject> next, CancellationToken ct)
     {

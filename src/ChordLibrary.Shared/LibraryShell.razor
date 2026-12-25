@@ -118,10 +118,26 @@
             await DeliverPendingRefresh();
         }
     }
+    private bool IsCurrentPerformance => performanceProfile == Session.ProfileId
+        && ReferenceEquals(performanceStore, Session.Store) && !lifetime.IsCancellationRequested;
+
+    [JSInvokable] public Task<bool> SetReaderFullscreen(bool enabled) =>
+        !enabled || IsCurrentPerformance ? Platform.SetReaderFullscreenAsync(enabled) : Task.FromResult(false);
+
+    [JSInvokable] public Task<bool> ShowReaderOutput(ReaderOutput? output, bool opening) =>
+        output is null || (IsCurrentPerformance && output.Title is { Length: <= 2000 }
+            && output.Text is { Length: <= LibraryValidation.MaximumContentLength * 2 }
+            && output.FontSize is >= 10 and <= 24 && output.Progress is >= 0 and <= 1)
+            ? Platform.ShowReaderOutputAsync(output, opening) : Task.FromResult(false);
+
+    [JSInvokable] public Task<bool> ScrollReaderOutput(double progress) =>
+        IsCurrentPerformance && progress is >= 0 and <= 1
+            ? Platform.ScrollReaderOutputAsync(progress) : Task.FromResult(false);
+
     [JSInvokable] public async Task<bool> SavePerformanceDisplay(string songId, SongDisplayPatch patch)
     {
         var profile = performanceProfile; var store = performanceStore;
-        if (profile is null || store is null || profile != Session.ProfileId || !ReferenceEquals(store, Session.Store))
+        if (profile is null || store is null || !IsCurrentPerformance)
             throw new InvalidOperationException("The active library changed. Exit performance mode.");
         var saved = await store.PatchSongDisplayAsync(profile, songId, patch, lifetime.Token);
         refreshPending = true;
@@ -145,7 +161,7 @@
         try
         {
             reference = DotNetObjectReference.Create(this);
-            await JS.InvokeVoidAsync("NativeBridge.configure", new { native = Platform.IsNative, qrImport = Platform.SupportsQrImport, appVersion = Platform.AppVersion });
+            await JS.InvokeVoidAsync("NativeBridge.configure", new { native = Platform.IsNative, qrImport = Platform.SupportsQrImport, appVersion = Platform.AppVersion, maxBackupBytes = LibraryValidation.MaximumImportBytes });
             await JS.InvokeVoidAsync("NativeBridge.initialize", reference);
             await JS.InvokeVoidAsync("libraryLoader.load");
             ready = true;
@@ -163,7 +179,11 @@
         await UpdateAccount();
         if (Session.SignedIn) RequestAutomaticSync();
     }
-    [JSInvokable] public Task ExportFile(string filename, string json) => Platform.ExportAsync(filename,json);
+    [JSInvokable] public Task ExportFile(string filename, string json)
+    {
+        LibraryBackup.EnsureSize(json);
+        return Platform.ExportAsync(filename, json);
+    }
     [JSInvokable] public Task<string?> PickSongFile() => Platform.PickJsonAsync();
     [JSInvokable] public Task<string?> ScanQr() => Platform.ReadQrAsync(true);
     [JSInvokable] public Task<string?> PickQrImage() => Platform.ReadQrAsync(false);

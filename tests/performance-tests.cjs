@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { PerformanceSession, advanceScroll } = require('../src/ChordLibrary.Shared/wwwroot/js/performance.js');
+const { PerformanceSession, advanceScroll, directionForKey } = require('../src/ChordLibrary.Shared/wwwroot/js/performance.js');
 const songs = [{ id:'a', title:'A', content:'C|', twoColumn:false }, { id:'b', title:'B', content:'G|' }];
 test('snapshot preserves duplicate occurrences and skips unresolved entries', () => {
   const session = new PerformanceSession(songs, ['a', 'missing', 'b', 'a'], 2);
@@ -39,4 +39,24 @@ test('elapsed-time scrolling is frame independent and bounded at bottom', () => 
   assert.equal(advanceScroll(99,100,4,100),100);
   assert.equal(advanceScroll(10,-100,2,100),10);
   assert.equal(advanceScroll(10,60000,2,100),12.4);
+});
+
+test('only the selected pedal pair turns pages, with left and right always available', () => {
+  for (const mode of ['off','page','vertical','constructor']) {
+    assert.equal(directionForKey('ArrowLeft', mode),-1);
+    assert.equal(directionForKey('ArrowRight', mode),1);
+    assert.equal(directionForKey('PageDown', mode),mode==='page' ? 1 : 0);
+    assert.equal(directionForKey('PageUp', mode),mode==='page' ? -1 : 0);
+    assert.equal(directionForKey('ArrowDown', mode),mode==='vertical' ? 1 : 0);
+    assert.equal(directionForKey('ArrowUp', mode),mode==='vertical' ? -1 : 0);
+    assert.equal(directionForKey('Tab', mode),0);
+  }
+});
+
+test('a repeated sheet snapshot only copies reader fields', () => {
+  const original = { ...songs[0], privateExtra: { value:'unused' }, content:'x'.repeat(100000) };
+  const session = new PerformanceSession([original],Array(10000).fill('a'));
+  assert.equal(session.entries[9999].song.content,original.content);
+  assert.equal('privateExtra' in session.current.song,false);
+  assert.notEqual(session.current.song,session.entries[1].song);
 });

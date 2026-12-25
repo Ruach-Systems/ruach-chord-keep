@@ -1,7 +1,21 @@
-window.libraryLoader = {
-  async load() {
-    for (const file of ['qrcode.js', 'setlist-sort.js', 'view-updates.js', 'performance.js', 'app.js']) {
-      await new Promise((resolve, reject) => { const script = document.createElement('script'); script.src = '_content/ChordLibrary.Shared/js/' + file; script.onload = resolve; script.onerror = () => reject(new Error('Could not load ' + file)); document.body.appendChild(script); });
+// Both hosts and browser regression fixtures load the same dependency graph.
+(function () {
+  'use strict';
+  const source = new URL(document.currentScript.src);
+  const files = ['qrcode.js', 'setlist-sort.js', 'setlist-members.js', 'chord-sheet.js', 'chord-palette.js',
+    'view-updates.js', 'reader-output.js', 'performance.js', 'app.js'];
+
+  window.libraryLoader = {
+    async load() {
+      for (const file of files) {
+        await new Promise((resolve, reject) => {
+          const script = document.createElement('script');
+          script.src = new URL(file + source.search, source).href;
+          script.onload = resolve;
+          script.onerror = () => reject(new Error('Could not load ' + file));
+          document.body.appendChild(script);
+        });
+      }
     }
-  }
-};
+  };
+})();

@@ -32,6 +32,10 @@ public sealed partial class LocalLibraryStore
     private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = false, MaxDepth = 80 };
     private readonly string _directory;
     private readonly LibraryImportService _imports = new();
+    // Undo is scoped to the last action in the running client. Its save can arrive in the
+    // same millisecond as a deletion, even after that deletion has been acknowledged.
+    private sealed record ClientDeletion(string Key, long Timestamp);
+    private readonly ConcurrentDictionary<string, ClientDeletion> _lastDeletion = new(StringComparer.Ordinal);
 
     public LocalLibraryStore(string dataDirectory)
     {
@@ -61,21 +65,42 @@ public sealed partial class LocalLibraryStore
     /// <summary>
     /// Merges only client edits relative to the last snapshot that client actually saw. Remote records
     /// downloaded meanwhile survive, and a concurrent edit of the same record retains its old revision
-    /// so synchronization reports a conflict rather than overwriting unseen cloud changes.
+    /// for timestamp reconciliation during synchronization.
     /// </summary>
-    public Task SaveClientSnapshotAsync(string profileId, IReadOnlyDictionary<string, string> baselineSnapshot,
+    public async Task SaveClientSnapshotAsync(string profileId, IReadOnlyDictionary<string, string> baselineSnapshot,
         IReadOnlyDictionary<string, string> nextSnapshot, IReadOnlyDictionary<string, long> baselineRemoteRevisions,
-        CancellationToken ct = default) => WithStateAsync(profileId, true, state =>
+        CancellationToken ct = default)
     {
-        var baseline = NormalizeSnapshot(baselineSnapshot);
-        var next = NormalizeSnapshot(nextSnapshot);
+        var deletion = await WithStateAsync(profileId, true, state =>
+        {
+            _lastDeletion.TryGetValue(profileId, out var previous);
+            return SaveClientSnapshot(state, baselineSnapshot, nextSnapshot, baselineRemoteRevisions, previous);
+        }, ct).ConfigureAwait(false);
+        if (deletion is not null) _lastDeletion[profileId] = deletion;
+    }
+
+    private static ClientDeletion? SaveClientSnapshot(PersistedState state, IReadOnlyDictionary<string, string> baselineSnapshot,
+        IReadOnlyDictionary<string, string> nextSnapshot, IReadOnlyDictionary<string, long> baselineRemoteRevisions,
+        ClientDeletion? previous)
+    {
+        var baseline = NormalizeSnapshot(baselineSnapshot, out var baselineDocument);
+        var next = NormalizeSnapshot(nextSnapshot, out var nextDocument);
         if (baselineRemoteRevisions.Values.Any(revision => revision <= 0))
             throw new LibraryValidationException("Known remote revisions must be positive.");
-        var baselineDocument = LibraryDocument.FromSnapshot(baseline);
-        var nextDocument = LibraryDocument.FromSnapshot(next);
         var currentDocument = LibraryDocument.FromSnapshot(state.Snapshot);
-        ApplyClientChanges(state, "songs", baselineDocument.Songs, nextDocument.Songs, currentDocument.Songs, baselineRemoteRevisions);
-        ApplyClientChanges(state, "setlists", baselineDocument.Setlists, nextDocument.Setlists, currentDocument.Setlists, baselineRemoteRevisions);
+        var (songDeletion, restoredSongId) = ApplyClientChanges(state, "songs", baselineDocument.Songs, nextDocument.Songs,
+            currentDocument.Songs, baselineRemoteRevisions, previous);
+        var removed = baselineDocument.Songs.Select(LibraryValidation.Id)
+            .Except(nextDocument.Songs.Select(LibraryValidation.Id), StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+        // The UI also removes these members when deleting a song. Exclude that automatic
+        // difference from its edit set and apply the removal to the latest lists below.
+        if (removed.Count != 0)
+            foreach (var list in baselineDocument.Setlists.Concat(nextDocument.Setlists))
+                RemoveMembers(list, removed.Contains);
+        var (listDeletion, _) = ApplyClientChanges(state, "setlists", baselineDocument.Setlists, nextDocument.Setlists,
+            currentDocument.Setlists, baselineRemoteRevisions, previous, restoredSongId);
+        if (removed.Count != 0)
+            RepairMemberships(state, currentDocument.Setlists, removed.Contains);
 
         foreach (var key in baseline.Keys.Union(next.Keys, StringComparer.Ordinal))
         {
@@ -85,14 +110,10 @@ public sealed partial class LocalLibraryStore
             if (wasPresent == isPresent && before == after) continue;
             if (isPresent) state.Snapshot[key] = after!; else state.Snapshot.Remove(key);
         }
+        // WithStateAsync validates the combined size and records before committing.
         currentDocument.WriteTo(state.Snapshot);
-        var nextSongIds = nextDocument.Songs.Select(LibraryValidation.Id).ToHashSet(StringComparer.Ordinal);
-        foreach (var removed in baselineDocument.Songs.Where(song => !nextSongIds.Contains(LibraryValidation.Id(song))))
-            RemoveDeletedSongReferences(state, LibraryValidation.Id(removed));
-        // Recheck the combined size, as both client and cloud may have added records independently.
-        state.Snapshot = NormalizeSnapshot(state.Snapshot);
-        return true;
-    }, ct);
+        return listDeletion ?? songDeletion;
+    }
 
     public Task SaveDocumentAsync(string profileId, LibraryDocument document, CancellationToken ct = default) =>
         WithStateAsync(profileId, true, state =>
@@ -187,7 +208,7 @@ public sealed partial class LocalLibraryStore
                 state.RemoteRevisions[key] = revision;
                 state.RemoteModified[key] = LibraryValidation.Modified(item);
                 if (pending.Deleted) state.RemoteDeleted.Add(key); else state.RemoteDeleted.Remove(key);
-                if (collection == "songs" && pending.Deleted) RemoveDeletedSongReferences(state, id, document);
+                if (collection == "songs" && pending.Deleted) RepairMemberships(state, document.Setlists, songId => songId == id);
             }
             else
             {
@@ -232,12 +253,9 @@ public sealed partial class LocalLibraryStore
         state.RemoteModified[key] = LibraryValidation.Modified(item);
         if (deleted) state.RemoteDeleted.Add(key); else state.RemoteDeleted.Remove(key);
 
-        if (collection == "songs" && deleted) RemoveDeletedSongReferences(state, id, document);
+        if (collection == "songs" && deleted) RepairMemberships(state, document.Setlists, songId => songId == id);
         if (collection == "setlists" && !deleted)
-        {
-            foreach (var songKey in state.RemoteDeleted.Where(x => x.StartsWith("songs:", StringComparison.Ordinal)).ToArray())
-                RemoveDeletedSongReferences(state, songKey[6..], document);
-        }
+            RepairMemberships(state, [item], songId => SongIsDeleted(state, songId));
         if (sharedDocument is null) document.WriteTo(state.Snapshot);
         return true;
     }
@@ -305,15 +323,18 @@ public sealed partial class LocalLibraryStore
 
     private static void SetSnapshot(PersistedState state, IReadOnlyDictionary<string, string> supplied)
     {
-        var next = NormalizeSnapshot(supplied);
+        var next = NormalizeSnapshot(supplied, out var nextDocument);
         var previousDocument = LibraryDocument.FromSnapshot(state.Snapshot);
-        var nextDocument = LibraryDocument.FromSnapshot(next);
         TrackChanges(state, "songs", previousDocument.Songs, nextDocument.Songs);
         TrackChanges(state, "setlists", previousDocument.Setlists, nextDocument.Setlists);
         state.Snapshot = next;
     }
 
-    private static Dictionary<string, string> NormalizeSnapshot(IReadOnlyDictionary<string, string> supplied)
+    private static Dictionary<string, string> NormalizeSnapshot(IReadOnlyDictionary<string, string> supplied) =>
+        NormalizeSnapshot(supplied, out _);
+
+    private static Dictionary<string, string> NormalizeSnapshot(IReadOnlyDictionary<string, string> supplied,
+        out LibraryDocument nextDocument)
     {
         if (supplied.Count > 100) throw new LibraryValidationException("Too many app preferences.");
         var totalBytes = 0L;
@@ -323,21 +344,27 @@ public sealed partial class LocalLibraryStore
                 throw new LibraryValidationException("The snapshot contains an invalid app storage key.");
             totalBytes += Encoding.UTF8.GetByteCount(value);
         }
-        if (totalBytes > LibraryValidation.MaximumImportBytes)
-            throw new LibraryValidationException("Local library data exceeds the 25 MB limit.");
+        if (totalBytes > LibraryValidation.MaximumSnapshotBytes)
+            throw new LibraryValidationException("Local library data exceeds the 25 MiB limit.");
         var next = new Dictionary<string, string>(supplied, StringComparer.Ordinal);
-        var nextDocument = LibraryDocument.FromSnapshot(next);
+        nextDocument = LibraryDocument.FromSnapshot(next);
         EnsureUnique(nextDocument.Songs);
         EnsureUnique(nextDocument.Setlists);
         if (nextDocument.Songs.Any(LibraryValidation.IsDeleted) || nextDocument.Setlists.Any(LibraryValidation.IsDeleted))
             throw new LibraryValidationException("Deleted records must not appear in the visible library.");
         nextDocument.WriteTo(next);
+        // Escapes and default fields can expand a compact client snapshot during normalization.
+        if (next.Values.Sum(value => (long)Encoding.UTF8.GetByteCount(value)) > LibraryValidation.MaximumSnapshotBytes)
+            throw new LibraryValidationException("Local library data exceeds the 25 MiB limit.");
         return next;
     }
 
-    private static void ApplyClientChanges(PersistedState state, string collection, List<JsonObject> baseline,
-        List<JsonObject> next, List<JsonObject> current, IReadOnlyDictionary<string, long> baselineRevisions)
+    private static (ClientDeletion? Deleted, string? RestoredId) ApplyClientChanges(PersistedState state, string collection,
+        List<JsonObject> baseline, List<JsonObject> next, List<JsonObject> current, IReadOnlyDictionary<string, long> baselineRevisions,
+        ClientDeletion? previous, string? restoredSongId = null)
     {
+        ClientDeletion? deletion = null;
+        string? restored = null;
         var before = baseline.ToDictionary(LibraryValidation.Id, StringComparer.Ordinal);
         var after = next.ToDictionary(LibraryValidation.Id, StringComparer.Ordinal);
         var latest = current.ToDictionary(LibraryValidation.Id, StringComparer.Ordinal);
@@ -348,17 +375,40 @@ public sealed partial class LocalLibraryStore
             if (JsonNode.DeepEquals(oldItem, newItem)) continue;
             latest.TryGetValue(id, out var latestItem);
             if (JsonNode.DeepEquals(latestItem, newItem)) continue;
+            if (restoredSongId is not null && oldItem is not null && newItem is not null && !JsonNode.DeepEquals(oldItem, latestItem))
+            {
+                newItem = MergeRestoredMemberships(oldItem, newItem, latestItem, restoredSongId);
+                if (newItem is null) continue;
+            }
             var deleted = newItem is null;
             var payload = (JsonObject)(newItem ?? oldItem!).DeepClone();
+            var key = Key(collection, id);
+            state.PendingChanges.TryGetValue(key, out var pending);
             if (deleted)
             {
                 latest.Remove(id);
                 payload["deleted"] = true;
-                payload["updatedAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                // A device clock can lag behind the edit the user actually saw. A newer
+                // unseen edit must still compete using its own timestamp.
+                deletion = new(key, AfterVisibleEdit(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), LibraryValidation.Modified(oldItem!)));
+                payload["updatedAt"] = deletion.Timestamp;
             }
-            else latest[id] = payload;
-            var key = Key(collection, id);
-            var basis = state.PendingChanges.TryGetValue(key, out var pending) ? pending.ExpectedRevision
+            else
+            {
+                // Only advance past this client's own tombstone. An unseen remote deletion
+                // still competes on its timestamp, and backup imports never enter this path.
+                if (oldItem is null && previous?.Key == key)
+                {
+                    restored = id;
+                    var deletedAt = pending is { Deleted: true } ? LibraryValidation.Modified(pending.Payload)
+                        : state.RemoteDeleted.Contains(key) ? state.RemoteModified.GetValueOrDefault(key) : (long?)null;
+                    if (latestItem is null && deletedAt == previous.Timestamp)
+                        payload["updatedAt"] = AfterVisibleEdit(LibraryValidation.Modified(payload), previous.Timestamp);
+                }
+                if (collection == "setlists") RemoveMembers(payload, songId => SongIsDeleted(state, songId));
+                latest[id] = payload;
+            }
+            var basis = pending is not null ? pending.ExpectedRevision
                 : baselineRevisions.TryGetValue(key, out var revision) ? revision : (long?)null;
             state.PendingChanges[key] = new PendingLibraryChange
             {
@@ -372,6 +422,30 @@ public sealed partial class LocalLibraryStore
         }
         current.Clear();
         current.AddRange(latest.Values);
+        return (deletion, restored);
+    }
+
+    private static long AfterVisibleEdit(long proposed, long visible) =>
+        Math.Max(proposed, Math.Min(LibraryValidation.MaximumTimestampMilliseconds, visible + 1));
+
+    // The WebView may still show the pre-sync list during an Undo toast. Restore the
+    // song positions without copying stale metadata or bringing back a deleted list.
+    private static JsonObject? MergeRestoredMemberships(JsonObject before, JsonObject after, JsonObject? latest, string songId)
+    {
+        var withoutSong = (JsonObject)after.DeepClone();
+        withoutSong["updatedAt"] = LibraryValidation.Modified(before);
+        if (!RemoveMembers(withoutSong, id => id == songId) || !JsonNode.DeepEquals(withoutSong, before))
+            return after; // Other explicit list edits use ordinary conflict handling.
+        if (latest is null || LibraryValidation.Modified(latest) >= LibraryValidation.Modified(after)) return null;
+        var merged = (JsonObject)latest.DeepClone();
+        var members = merged["songIds"]!.AsArray();
+        if (members.Any(member => member!.GetValue<string>() == songId)) return null;
+        var requested = after["songIds"]!.AsArray();
+        for (var i = 0; i < requested.Count; i++)
+            if (requested[i]!.GetValue<string>() == songId)
+                members.Insert(Math.Min(i, members.Count), songId);
+        merged["updatedAt"] = LibraryValidation.Modified(after);
+        return merged;
     }
 
     private static void TrackChanges(PersistedState state, string collection, List<JsonObject> prior, List<JsonObject> next)
@@ -410,35 +484,46 @@ public sealed partial class LocalLibraryStore
         };
     }
 
-    private static void RemoveDeletedSongReferences(PersistedState state, string songId, LibraryDocument? sharedDocument = null)
+    private static bool SongIsDeleted(PersistedState state, string id)
     {
-        var document = sharedDocument ?? LibraryDocument.FromSnapshot(state.Snapshot);
-        var changed = false;
-        foreach (var setlist in document.Setlists)
-        {
-            var ids = (JsonArray)setlist["songIds"]!;
-            if (!ids.Any(x => x!.GetValue<string>() == songId)) continue;
-            for (var i = ids.Count - 1; i >= 0; i--) if (ids[i]!.GetValue<string>() == songId) ids.RemoveAt(i);
-            setlist["updatedAt"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            QueueChange(state, "setlists", LibraryValidation.Id(setlist), setlist, false);
-            changed = true;
-        }
-        if (changed && sharedDocument is null) document.WriteTo(state.Snapshot);
+        var key = Key("songs", id);
+        return state.PendingChanges.TryGetValue(key, out var song) ? song.Deleted : state.RemoteDeleted.Contains(key);
     }
 
-    private async Task<T> WithStateAsync<T>(string profileId, bool write, Func<PersistedState, T> operation, CancellationToken ct)
+    private static bool RemoveMembers(JsonObject setlist, Func<string, bool> remove)
     {
-        var path = ProfilePath(profileId);
-        var gate = Gates.GetOrAdd(path, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(ct).ConfigureAwait(false);
-        try
-        {
-            // Microsoft.Data.Sqlite performs synchronous I/O. Keep opening, migration, queries
-            // and commits off the MAUI/Blazor UI thread, including an uncontended first request.
-            return await Task.Run(() => WithDatabaseStateAsync(path, write, operation, ct), ct).ConfigureAwait(false);
-        }
-        finally { gate.Release(); }
+        var ids = setlist["songIds"]!.AsArray();
+        var count = ids.Count;
+        for (var i = count - 1; i >= 0; i--)
+            if (remove(ids[i]!.GetValue<string>())) ids.RemoveAt(i);
+        return ids.Count != count;
     }
+
+    private static void RepairMemberships(PersistedState state, IEnumerable<JsonObject> lists, Func<string, bool> remove)
+    {
+        foreach (var setlist in lists)
+        {
+            if (!RemoveMembers(setlist, remove)) continue;
+            // Preserve the authored timestamp, even across interrupted downloads. A newer
+            // or equal cloud list wins, then has its own deleted references pruned. The
+            // expected revision guards uploading a repair of an otherwise unchanged list.
+            QueueChange(state, "setlists", LibraryValidation.Id(setlist), setlist, false);
+        }
+    }
+
+    private Task<T> WithStateAsync<T>(string profileId, bool write, Func<PersistedState, T> operation, CancellationToken ct) =>
+        WithProfileDatabaseAsync(profileId, write, (db, tx) =>
+        {
+            var state = ReadDatabase(db, tx, ct);
+            var before = write ? CloneState(state) : null;
+            var result = operation(state);
+            if (write)
+            {
+                ValidateState(state);
+                WriteChanges(db, tx, before!, state, ct);
+            }
+            return result;
+        }, ct);
 
     private string ProfilePath(string profileId)
     {
@@ -451,7 +536,7 @@ public sealed partial class LocalLibraryStore
     private static async Task<PersistedState> LoadLegacyAsync(string path, CancellationToken ct)
     {
         if (!File.Exists(path)) return new PersistedState();
-        if (new FileInfo(path).Length > LibraryValidation.MaximumImportBytes * 4L)
+        if (new FileInfo(path).Length > LibraryValidation.MaximumSnapshotBytes * 4L)
             throw new LibraryValidationException("The local profile exceeds the supported storage limit.");
         try
         {

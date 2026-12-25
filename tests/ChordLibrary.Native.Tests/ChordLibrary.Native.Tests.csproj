@@ -17,5 +17,7 @@
     <Using Include="Microsoft.Maui.ApplicationModel" />
     <!-- Exercise the actual page with real MAUI controls and a simulated native handler. -->
     <Compile Include="../../src/ChordLibrary.Native/Platforms/Android/QrScannerPage.cs" Link="QrScannerPage.cs" />
+    <ProjectReference Include="../../src/ChordLibrary.Shared/ChordLibrary.Shared.csproj" />
+    <Compile Include="../../src/ChordLibrary.Native/NativePerformanceOutput.cs" Link="NativePerformanceOutput.cs" />
   </ItemGroup>
 </Project>

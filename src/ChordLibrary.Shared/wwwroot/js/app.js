@@ -34,23 +34,8 @@
     SETLISTS: 'chord-library-playlists'
   };
 
-  // Musical notes for transposition
-  const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-  const NOTES_FLAT = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
-
-  // Regex for matching chord patterns
-  // Recognize chord suffixes, not arbitrary words beginning with a note plus "m".
-  // The old [a-z0-9]* suffix transposed lyrics such as "Amazing" into "C#mazing".
-  const QUALITY = '(?:(?:maj|Maj|min|dim|aug|sus[24]?|add|m|M)\\d*|\\d+)(?:(?:maj|Maj|min|dim|aug|sus[24]?|add)\\d*|[#b]\\d+)*';
-  const CHORD_RE = () => new RegExp(
-    `(?<![A-Za-z])([A-G][#b]?)(${QUALITY})?(\\/[A-G][#b]?(?:${QUALITY})?)?(?![a-zA-Z0-9#b])`,
-    'g'
-  );
-  const CHORD_TOKEN_RE = () => new RegExp(
-    `^[A-G][#b]?(?:${QUALITY})?(?:\\/[A-G][#b]?(?:${QUALITY})?)?$`
-  );
-  const SONG_QR_TYPE = 'cl-song';
-  const SONG_QR_VERSION = 1;
+  const { transposeText, compressForQr, extractSongFromParsedData, SONG_QR_TYPE, SONG_QR_VERSION } = ChordSheet;
+  const { initChordPalette, initChordPaletteViewport, insertCharAtCursor, insertPairAtCursor } = ChordPalette;
 
   /**
    * Generate a unique ID
@@ -102,7 +87,6 @@
   let currentFontSize = 14; // Default font size for chord content
   let viewingFromSetlistId = null; // Track which setlist we're viewing from (for auto-add)
   let undoTimer = null;
-  let undoData = null; // { type, item, setlists?, songs? }
   let undoCleanup = null;
   let qrScannerStream = null;
   let qrScannerActive = false;
@@ -275,99 +259,8 @@
     }
   }
 
-  // ================================================
-  // Transposition Functions
-  // ================================================
-
-  /**
-   * Transpose a single note by the given number of steps
-   */
-  function transposeNote(note, steps) {
-    let index = NOTES.indexOf(note);
-    const useFlat = index === -1;
-    if (useFlat) index = NOTES_FLAT.indexOf(note);
-    if (index === -1) return note;
-    const newIndex = ((index + steps) % 12 + 12) % 12;
-    return useFlat ? NOTES_FLAT[newIndex] : NOTES[newIndex];
-  }
-
-  /**
-   * Transpose all chords in a text string
-   */
-  function transposeText(text, steps) {
-    if (!text || steps === 0) return text || '';
-    return text.replace(CHORD_RE(), (_, root, quality, slash) => {
-      const newRoot = transposeNote(root, steps);
-      let result = newRoot + (quality || '');
-      if (slash) {
-        const match = slash.match(/^\/([A-G][#b]?)(.*)/);
-        if (match) {
-          result += '/' + transposeNote(match[1], steps) + (match[2] || '');
-        } else {
-          result += slash;
-        }
-      }
-      return result;
-    });
-  }
-
-  /**
-   * Convert a note to the preferred notation (sharp/flat/original)
-   */
-  function convertNoteNotation(note) {
-    if (notationPref === 'original') return note;
-    let index = NOTES.indexOf(note);
-    if (index === -1) index = NOTES_FLAT.indexOf(note);
-    if (index === -1) return note;
-    return notationPref === 'sharp' ? NOTES[index] : NOTES_FLAT[index];
-  }
-
-  /**
-   * Apply notation preference to all chords in text
-   */
-  function applyNotationPreference(text) {
-    if (!text || notationPref === 'original') return text || '';
-    return text.replace(CHORD_RE(), (match, root, quality, slash) => {
-      let result = convertNoteNotation(root) + (quality || '');
-      if (slash) {
-        const m = slash.match(/^\/([A-G][#b]?)(.*)/);
-        if (m) {
-          result += '/' + convertNoteNotation(m[1]) + (m[2] || '');
-        } else {
-          result += slash;
-        }
-      }
-      return result;
-    });
-  }
-
-  /**
-   * Highlight chords in text with HTML spans
-   */
   function highlightChords(text, preserveNotation = false) {
-    if (!text) return '';
-    const converted = preserveNotation ? text : applyNotationPreference(text);
-    const escaped = converted
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-    // Protect bracketed directions before chord matching. A strict full-token
-    // check prevents labels such as [Chorus] and [Bridge] from being mistaken
-    // for short chords simply because they begin with C or B.
-    const bracketCommands = [];
-    const protectedText = escaped.replace(/\[([^\]]+)\]/g, (match, inner) => {
-      if (CHORD_TOKEN_RE().test(inner)) return match;
-      const index = bracketCommands.push('<span class="bracket-command">' + match + '</span>') - 1;
-      return '\uE000' + index + '\uE001';
-    });
-
-    // Highlight chords outside protected bracket commands.
-    let result = protectedText.replace(CHORD_RE(), (match) => {
-      return '<span class="chord">' + match + '</span>';
-    });
-
-    result = result.replace(/\uE000(\d+)\uE001/g, (_, index) => bracketCommands[Number(index)]);
-    return result;
+    return ChordSheet.highlightChords(text, preserveNotation ? 'original' : notationPref);
   }
 
   function startAutoScroll() {
@@ -919,9 +812,7 @@
     dom.setlistDescription.textContent = setlist.description || '';
     dom.setlistDescription.classList.toggle('hidden', !setlist.description);
 
-    const setlistSongs = setlist.songIds
-      .map(id => songs.find(s => s.id === id))
-      .filter(Boolean);
+    const setlistSongs = SetlistMembers.resolve(songs, setlist.songIds).songs;
     $('btn-setlist-performance').disabled = setlistSongs.length === 0;
 
     dom.setlistSongCount.textContent = `${setlistSongs.length} ${setlistSongs.length === 1 ? 'song' : 'songs'}`;
@@ -994,8 +885,8 @@
     restoringNavigation = true;
     try {
       if (song) {
-        const members = setlist?.songIds.filter(id => songs.some(item => item.id === id)) || [];
-        const index = members[state.index] === song.id ? state.index : members.indexOf(song.id);
+        const members = SetlistMembers.resolve(songs, setlist?.songIds || []).ids;
+        const index = SetlistMembers.position(members, song.id, state.index);
         selectedSetlistId = setlist?.id || null;
         selectSong(song.id, !!setlist && index >= 0, index);
       } else if (setlist) selectSetlist(setlist.id);
@@ -1095,9 +986,9 @@
   function reorderSetlistSong(fromIndex, toIndex) {
     const setlist = setlists.find(p => p.id === selectedSetlistId);
     if (!setlist || fromIndex === toIndex) return;
-    const visibleIndices = setlist.songIds.map((id, index) => songs.some(song => song.id === id) ? index : -1).filter(index => index >= 0);
+    const visibleIndices = SetlistMembers.resolve(songs, setlist.songIds).indices;
     setlist.songIds = SetlistSort.reorderMembers(setlist.songIds, visibleIndices, fromIndex, toIndex);
-    setlist.updatedAt = Date.now();
+    setlist.updatedAt = nextEditTime(setlist);
 
     saveSetlists();
     renderSetlistDetail();
@@ -1125,9 +1016,7 @@
       return;
     }
 
-    const setlistSongs = setlist.songIds
-      .map(id => songs.find(s => s.id === id))
-      .filter(Boolean);
+    const setlistSongs = SetlistMembers.resolve(songs, setlist.songIds).songs;
 
     if (setlistSongs.length <= 1) {
       dom.songNavHint.classList.add('hidden');
@@ -1239,7 +1128,7 @@
       if (song) {
         song.title = title;
         song.artist = artist;
-        song.updatedAt = Date.now();
+        song.updatedAt = nextEditTime(song);
       }
     } else {
       const newSong = {
@@ -1261,9 +1150,9 @@
         const setlist = setlists.find(p => p.id === viewingFromSetlistId);
         if (setlist) {
           setlist.songIds.push(newSong.id);
-          setlist.updatedAt = Date.now();
+          setlist.updatedAt = nextEditTime(setlist);
           // Update the index to point to the new song (last in setlist)
-          viewingSetlistSongIndex = setlist.songIds.length - 1;
+          viewingSetlistSongIndex = SetlistMembers.resolve(songs, setlist.songIds).ids.length - 1;
           saveSetlists();
           renderSetlistList();
         }
@@ -1279,6 +1168,11 @@
     renderSongDetail();
   }
 
+  // Every edit, including Undo, sorts after the version visible to the user.
+  function nextEditTime(item) {
+    return Math.min(253402300799999, Math.max(Date.now(), (item.updatedAt ?? item.createdAt ?? 0) + 1));
+  }
+
   function deleteSong(id) {
     const song = songs.find(s => s.id === id);
     if (!song) return;
@@ -1288,14 +1182,21 @@
       () => {
         // Store undo data before deleting
         const removedSong = { ...song };
-        const setlistBackups = setlists.map(p => ({ id: p.id, songIds: [...p.songIds] }));
-
+        const originalSetlistId = selectedSetlistId;
+        const originalIndex = viewingSetlistSongIndex;
+        const removedPositions = new Map();
         songs = songs.filter(s => s.id !== id);
 
-        // Remove from all setlists
-        setlists.forEach(setlist => {
-          setlist.songIds = setlist.songIds.filter(songId => songId !== id);
-        });
+        // Membership cleanup is part of the removal. Keep each list's authored time.
+        for (const setlist of setlists) {
+          if (!setlist.songIds.includes(id)) continue;
+          const positions = [];
+          setlist.songIds = setlist.songIds.filter((songId, index) => {
+            if (songId === id) positions.push(index);
+            return songId !== id;
+          });
+          removedPositions.set(setlist.id, positions);
+        }
 
         saveSongs();
         saveSetlists();
@@ -1311,29 +1212,37 @@
 
         // Show undo toast
         showUndoToast(`"${removedSong.title}" deleted`, () => {
-          // Undo: restore song and setlist references
+          if (songs.some(s => s.id === id)) return false;
+          removedSong.updatedAt = nextEditTime(removedSong);
           songs.push(removedSong);
-          setlistBackups.forEach(backup => {
-            const setlist = setlists.find(p => p.id === backup.id);
-            if (setlist) setlist.songIds = backup.songIds;
-          });
+          for (const setlist of setlists) {
+            const positions = removedPositions.get(setlist.id);
+            if (!positions) continue;
+            setlist.songIds = SetlistMembers.restore(setlist.songIds, id, positions);
+            setlist.updatedAt = nextEditTime(setlist);
+          }
           saveSongs();
           saveSetlists();
-          selectedSongId = removedSong.id;
-          transposeSteps = removedSong.transposeSteps || 0;
-          renderSongList();
-          renderSongDetail();
-          renderSetlistList();
-        });
-
-        // Sync tombstone after undo window expires
-        setTimeout(() => {
-          if (!songs.find(s => s.id === id)) {
-            if (typeof SyncService !== 'undefined') {
-              SyncService.onItemDeleted('songs', removedSong);
+          // The user can navigate or start editing another song while the toast is open.
+          const returnToSong = !selectedSongId && !inlineEditingSongId &&
+            selectedSetlistId === originalSetlistId && !dom.emptyState.classList.contains('hidden');
+          if (returnToSong) {
+            selectedSongId = removedSong.id;
+            transposeSteps = removedSong.transposeSteps || 0;
+            viewingSetlistSongIndex = originalIndex;
+            renderSongDetail();
+          } else if (removedPositions.has(selectedSetlistId)) {
+            const list = setlists.find(p => p.id === selectedSetlistId);
+            if (!selectedSongId && !inlineEditingSongId) renderSetlistDetail();
+            else if (list && viewingSetlistSongIndex >= 0) {
+              const { ids } = SetlistMembers.resolve(songs, list.songIds);
+              viewingSetlistSongIndex = SetlistMembers.positionAfterRestore(ids, id, viewingSetlistSongIndex);
+              updateSongNavigation();
             }
           }
-        }, 6000);
+          renderSongList();
+          renderSetlistList();
+        });
       }
     );
   }
@@ -1403,7 +1312,7 @@
       if (setlist) {
         setlist.name = name;
         setlist.description = description;
-        setlist.updatedAt = Date.now();
+        setlist.updatedAt = nextEditTime(setlist);
       }
     } else {
       const newSetlist = {
@@ -1449,21 +1358,17 @@
 
         // Show undo toast
         showUndoToast(`"${removedSetlist.name}" deleted`, () => {
+          if (setlists.some(p => p.id === id)) return false;
+          removedSetlist.updatedAt = nextEditTime(removedSetlist);
           setlists.push(removedSetlist);
           saveSetlists();
-          selectedSetlistId = removedSetlist.id;
-          renderSetlistList();
-          renderSetlistDetail();
-        });
-
-        // Sync tombstone after undo window expires
-        setTimeout(() => {
-          if (!setlists.find(p => p.id === id)) {
-            if (typeof SyncService !== 'undefined') {
-              SyncService.onItemDeleted('setlists', removedSetlist);
-            }
+          if (!selectedSongId && !selectedSetlistId && !inlineEditingSongId) {
+            selectedSetlistId = removedSetlist.id;
+            viewingFromSetlistId = removedSetlist.id;
+            renderSetlistDetail();
           }
-        }, 6000);
+          renderSetlistList();
+        });
       }
     );
   }
@@ -1513,7 +1418,7 @@
     const moveFocus = dom.songSelector.contains(focused) && focused.dataset.id === songId;
     // Each plus appends exactly once; option sorting never determines set order.
     setlist.songIds.push(songId);
-    setlist.updatedAt = Date.now();
+    setlist.updatedAt = nextEditTime(setlist);
     saveSetlists();
     renderSetlistDetail();
     renderSetlistList();
@@ -1532,7 +1437,7 @@
 
     const setlist = setlists.find(p => p.id === selectedSetlistId);
     if (!setlist) return;
-    const visibleIndices = setlist.songIds.map((id, index) => songs.some(song => song.id === id) ? index : -1).filter(index => index >= 0);
+    const visibleIndices = SetlistMembers.resolve(songs, setlist.songIds).indices;
     const memberIndex = visibleIndices[visibleIndex];
     if (!Number.isInteger(visibleIndex) || memberIndex === undefined || setlist.songIds[memberIndex] !== songId) return;
     const song = songs.find(item => item.id === songId);
@@ -1544,7 +1449,7 @@
         const current = setlists.find(item => item.id === setlist.id);
         if (selectedSetlistId !== setlist.id || current?.songIds[memberIndex] !== songId) return;
         current.songIds.splice(memberIndex, 1);
-        current.updatedAt = Date.now();
+        current.updatedAt = nextEditTime(current);
         saveSetlists();
         renderSetlistDetail();
         renderSetlistList();
@@ -1568,9 +1473,7 @@
     const setlist = setlists.find(p => p.id === selectedSetlistId);
     if (!setlist || viewingSetlistSongIndex <= 0) return;
 
-    const setlistSongs = setlist.songIds
-      .map(id => songs.find(s => s.id === id))
-      .filter(Boolean);
+    const setlistSongs = SetlistMembers.resolve(songs, setlist.songIds).songs;
 
     viewingSetlistSongIndex--;
     const song = setlistSongs[viewingSetlistSongIndex];
@@ -1589,9 +1492,7 @@
     const setlist = setlists.find(p => p.id === selectedSetlistId);
     if (!setlist) return;
 
-    const setlistSongs = setlist.songIds
-      .map(id => songs.find(s => s.id === id))
-      .filter(Boolean);
+    const setlistSongs = SetlistMembers.resolve(songs, setlist.songIds).songs;
 
     if (viewingSetlistSongIndex >= setlistSongs.length - 1) return;
 
@@ -1653,7 +1554,7 @@
       const setlist = setlists.find(p => p.id === selectedSetlistId);
       if (!setlist) return;
 
-      const setlistSongs = setlist.songIds.filter(id => songs.find(s => s.id === id));
+      const setlistSongs = SetlistMembers.resolve(songs, setlist.songIds).ids;
 
       if (diffX > 0 && viewingSetlistSongIndex > 0) {
         swipeIndicatorLeft.classList.add('visible');
@@ -1798,9 +1699,10 @@
 
     const handleUndo = () => {
       if (undoTimer) clearTimeout(undoTimer);
-      undoCallback();
+      const restored = undoCallback();
       cleanup();
-      showToast('Restored', 'success');
+      if (restored === false) showToast('This item changed. Your latest edit was kept.', 'info');
+      else showToast('Restored', 'success');
     };
 
     undoBtn.addEventListener('click', handleUndo, { once: true });
@@ -1821,7 +1723,7 @@
     try {
       await NativeBridge.exportFile(
         `chordkeep-backup-${new Date().toISOString().slice(0, 10)}.json`,
-        JSON.stringify(data, null, 2));
+        JSON.stringify(data));
       showToast('Backup prepared', 'success');
     } catch (error) {
       showToast('Export failed: ' + error.message, 'error');
@@ -1842,34 +1744,11 @@
     };
     const safeName = song.title.replace(/[^a-z0-9]/gi, '-').toLowerCase();
     try {
-      await NativeBridge.exportFile(`${safeName}.chord.json`, JSON.stringify(data, null, 2));
+      await NativeBridge.exportFile(`${safeName}.chord.json`, JSON.stringify(data));
       showToast(`"${song.title}" export prepared`, 'success');
     } catch (error) {
       showToast('Export failed: ' + error.message, 'error');
     }
-  }
-
-  function normalizeSongPayload(raw) {
-    if (!raw || typeof raw !== 'object') return null;
-    const title = String(raw.title || raw.n || '').trim();
-    const artist = String(raw.artist || raw.a || '').trim();
-    const content = String(raw.content || raw.c || '');
-    if (!title || !content) return null;
-    return { title, artist, content };
-  }
-
-  function extractSongFromParsedData(data) {
-    if (!data || typeof data !== 'object') return null;
-    if (data.type === 'single-song' && data.song) {
-      return normalizeSongPayload(data.song);
-    }
-    if (data.t === SONG_QR_TYPE && Number(data.v) === SONG_QR_VERSION) {
-      return normalizeSongPayload(data);
-    }
-    if (Array.isArray(data.songs) && data.songs.length > 0) {
-      return normalizeSongPayload(data.songs[0]);
-    }
-    return normalizeSongPayload(data);
   }
 
   function populateSongForm(song) {
@@ -1979,38 +1858,6 @@
         showToast('Failed to generate QR: ' + message, 'error');
       }
     }
-  }
-
-  function compressForQr(content) {
-    if (!content) return '';
-    const sectionRe = /^\s*\[.+\]\s*$/;
-    const headerRe = /^(INTRO|VERSE|CHORUS|BRIDGE|OUTRO|INSTRUMENTAL|PRE-CHORUS|INTERLUDE|TAG|ENDING|KEY:)/i;
-    const lines = content.split('\n');
-    const kept = [];
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed) { kept.push(''); continue; }
-      if (sectionRe.test(trimmed) || headerRe.test(trimmed)) { kept.push(trimmed); continue; }
-      const chordRe = CHORD_RE();
-      if (chordRe.test(trimmed)) {
-        kept.push(stripLyricsFromLine(trimmed));
-        continue;
-      }
-      if (/^[-|/\\=_~]+$/.test(trimmed)) { kept.push(trimmed); continue; }
-    }
-    return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  }
-
-  function stripLyricsFromLine(line) {
-    const re = CHORD_RE();
-    let lastChordEnd = 0;
-    let m;
-    while ((m = re.exec(line)) !== null) { lastChordEnd = m.index + m[0].length; }
-    if (lastChordEnd === 0) return line;
-    const after = line.substring(lastChordEnd);
-    // Keep trailing separators and any bracketed commands like [to instrumental]
-    const keepMatch = after.match(/^[\s|/\\()\-_~]*(\[.+\])?\s*/);
-    return line.substring(0, lastChordEnd) + (keepMatch ? keepMatch[0].trimEnd() : '');
   }
 
   function closeShareQrModal() {
@@ -2198,35 +2045,40 @@
     }
   }
 
-  /**
-   * Import a single song from a JSON file
-   */
-  function importSingleSong(file) {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const data = JSON.parse(e.target.result);
-        const imported = extractSongFromParsedData(data);
-        if (!imported) {
-          showToast('Invalid song file', 'error');
-          return;
-        }
-
-        populateSongForm(imported);
-        showToast('Song loaded into form — review and save', 'success');
-      } catch (err) {
-        showToast('Failed to parse file: ' + err.message, 'error');
-      }
-    };
-    reader.readAsText(file);
+  function backupFits(file) {
+    if (file.size > NativeBridge.maxBackupBytes) {
+      showToast('This backup is too large. Split it into smaller files and try again.', 'error');
+      return false;
+    }
+    return true;
   }
 
-  /**
-   * Import data from a JSON file
-   */
-  async function importData(file) {
+  async function readBackupText(file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le'
+      : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
+    return new TextDecoder(encoding, {fatal:true}).decode(bytes);
+  }
+
+  async function importSingleSong(file) {
+    if (!backupFits(file)) return;
     try {
-      await NativeBridge.previewImport(await file.text());
+      const imported = extractSongFromParsedData(JSON.parse(await readBackupText(file)));
+      if (!imported) {
+        showToast('Invalid song file', 'error');
+        return;
+      }
+      populateSongForm(imported);
+      showToast('Song loaded into form — review and save', 'success');
+    } catch (err) {
+      showToast('Failed to parse file: ' + err.message, 'error');
+    }
+  }
+
+  async function importData(file) {
+    if (!backupFits(file)) return;
+    try {
+      await NativeBridge.previewImport(await readBackupText(file));
     } catch (error) {
       showToast('Import failed: ' + error.message, 'error');
     }
@@ -2401,7 +2253,7 @@
     const song = songs.find(s => s.id === selectedSongId);
     if (song) {
       song.transposeSteps = transposeSteps;
-      song.updatedAt = Date.now();
+      song.updatedAt = nextEditTime(song);
       saveSongs();
     }
   }
@@ -2416,14 +2268,14 @@
 
     const previous = {
       content: song.content,
-      transposeSteps: song.transposeSteps || 0,
-      updatedAt: song.updatedAt
+      transposeSteps: song.transposeSteps || 0
     };
     const acceptedSteps = transposeSteps;
 
-    song.content = transposeText(song.content, acceptedSteps);
+    const acceptedContent = transposeText(song.content, acceptedSteps);
+    song.content = acceptedContent;
     song.transposeSteps = 0;
-    song.updatedAt = Date.now();
+    song.updatedAt = nextEditTime(song);
     transposeSteps = 0;
     saveSongs();
     renderSongList();
@@ -2433,14 +2285,17 @@
 
     showUndoToast('Transposed chords saved as new base', () => {
       const savedSong = songs.find(s => s.id === song.id);
-      if (!savedSong) return;
+      if (!savedSong || inlineEditingSongId === song.id ||
+          savedSong.content !== acceptedContent || savedSong.transposeSteps !== 0) return false;
       savedSong.content = previous.content;
       savedSong.transposeSteps = previous.transposeSteps;
-      savedSong.updatedAt = previous.updatedAt;
-      if (selectedSongId === savedSong.id) transposeSteps = previous.transposeSteps;
+      savedSong.updatedAt = nextEditTime(savedSong);
       saveSongs();
       renderSongList();
-      renderSongDetail();
+      if (selectedSongId === savedSong.id) {
+        transposeSteps = previous.transposeSteps;
+        renderSongDetail();
+      }
     });
   }
 
@@ -2452,7 +2307,7 @@
     const song = songs.find(s => s.id === selectedSongId);
     if (song) {
       song.twoColumn = enabled;
-      song.updatedAt = Date.now();
+      song.updatedAt = nextEditTime(song);
       saveSongs();
       renderSongDetail();
       announce(enabled ? 'Two-column view enabled' : 'Single-column view enabled');
@@ -2622,7 +2477,7 @@
 
     song.content = inlineEditDraft;
     rememberInlinePosition(song);
-    song.updatedAt = Date.now();
+    song.updatedAt = nextEditTime(song);
     finishInlineEditState();
     saveSongs();
     renderSongList();
@@ -2652,7 +2507,7 @@
     }
 
     song.content = content;
-    song.updatedAt = Date.now();
+    song.updatedAt = nextEditTime(song);
     finishInlineEditState();
     saveSongs();
     renderSongList();
@@ -2782,156 +2637,6 @@
     }
   }
 
-  /**
-   * Insert a character at the current cursor position in a textarea
-   */
-  function insertCharAtCursor(textarea, char) {
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    if (document.activeElement !== textarea) textarea.focus({ preventScroll: true });
-    if (typeof document.execCommand === 'function' && document.execCommand('insertText', false, char)) return;
-    textarea.setRangeText(char, start, end, 'end');
-    textarea.selectionStart = textarea.selectionEnd = start + char.length;
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
-  }
-
-  function insertPairAtCursor(textarea, pair) {
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const selectedText = textarea.value.substring(start, end);
-    const open = pair.charAt(0);
-    const close = pair.charAt(pair.length - 1);
-    if (document.activeElement !== textarea) textarea.focus({ preventScroll: true });
-    if (!(typeof document.execCommand === 'function' && document.execCommand('insertText', false, open + selectedText + close)))
-      textarea.setRangeText(open + selectedText + close, start, end, 'end');
-    const caretPosition = start + open.length + selectedText.length;
-    textarea.selectionStart = textarea.selectionEnd = caretPosition;
-    textarea.dispatchEvent(new Event('input', { bubbles: true }));
-  }
-
-  // ================================================
-  // Event Listeners
-  // ================================================
-
-  function initChordPalette(host, editor, insert) {
-    const forms = [['Major', ''], ['Minor', 'm'], ['Major 7', 'maj7'], ['Minor 7', 'm7'],
-      ['Dominant 7', '7'], ['Diminished', 'dim'], ['Augmented', 'aug'], ['Sus 2', 'sus2'],
-      ['Sus 4', 'sus4'], ['Major 6', '6'], ['Minor 6', 'm6'], ['Add 9', 'add9'],
-      ['Diminished 7', 'dim7'], ['Half-dim 7', 'm7b5']];
-    const roots = ['A', 'A#', 'B', 'C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#'];
-    host.innerHTML = `<button class="chord-palette-toggle" type="button" aria-expanded="true" aria-controls="${host.id}-body" aria-label="Minimize chord palette" title="Minimize chord palette">
-      <span>Chords</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"></path></svg></button>
-      <div class="chord-palette-body" id="${host.id}-body"><label class="sr-only" for="${host.id}-form">Chord form</label>
-      <select class="chord-palette-form" id="${host.id}-form">${forms.map(([name, suffix]) => `<option value="${suffix}">${name}</option>`).join('')}</select>
-      <div class="chord-palette-grid" role="group" aria-label="Insert chord">${roots.map(root => `<button class="chord-palette-key" type="button" data-root="${root}"><span>${root}</span><small></small></button>`).join('')}</div>
-      <span class="chord-palette-hint" aria-hidden="true">Adds | · 4 counts</span></div>`;
-    const selector = host.querySelector('select');
-    const toggle = host.querySelector('.chord-palette-toggle');
-    toggle.addEventListener('click', () => {
-      const minimized = host.classList.toggle('is-minimized');
-      host.parentElement.classList.toggle('has-minimized-chords', minimized);
-      host.querySelector('.chord-palette-body').hidden = minimized;
-      toggle.setAttribute('aria-expanded', String(!minimized));
-      toggle.setAttribute('aria-label', minimized ? 'Show chord palette' : 'Minimize chord palette');
-      toggle.title = minimized ? 'Show chord palette' : 'Minimize chord palette';
-    });
-    const buttons = [...host.querySelectorAll('button[data-root]')];
-    const updateLabels = () => buttons.forEach(button => {
-      const chord = button.dataset.root + selector.value;
-      button.querySelector('small').textContent = selector.value;
-      button.setAttribute('aria-label', `Insert ${chord} followed by a bar (4 counts)`);
-      button.title = chord + '|';
-    });
-    selector.addEventListener('change', updateLabels);
-    selector.closest('form')?.addEventListener('reset', () => queueMicrotask(updateLabels));
-    updateLabels();
-
-    // Keep the contenteditable caret while the native form selector owns focus.
-    // Textareas retain their selectionStart/End when controls take focus.
-    let savedRange = null;
-    const captureRange = () => {
-      if (!editor.isContentEditable) return;
-      const selection = window.getSelection();
-      if (selection?.rangeCount && editor.contains(selection.getRangeAt(0).commonAncestorContainer))
-        savedRange = selection.getRangeAt(0).cloneRange();
-    };
-    document.addEventListener('selectionchange', captureRange);
-    editor.addEventListener('input', captureRange);
-    host.addEventListener('pointerdown', event => {
-      captureRange();
-      if (event.target.closest('button') && event.isPrimary && document.activeElement === editor)
-        event.preventDefault(); // Keep the mobile keyboard, selection and Caps Lock state.
-    });
-    host.addEventListener('click', event => {
-      const button = event.target.closest('button[data-root]');
-      if (!button) return;
-      if (editor.isContentEditable) {
-        editor.focus({ preventScroll: true });
-        const selection = window.getSelection();
-        const range = savedRange && editor.contains(savedRange.commonAncestorContainer) ? savedRange.cloneRange() : document.createRange();
-        if (!savedRange || !editor.contains(savedRange.commonAncestorContainer)) {
-          range.selectNodeContents(editor);
-          range.collapse(false);
-        }
-        selection.removeAllRanges();
-        selection.addRange(range);
-      }
-      insert(button.dataset.root + selector.value + '|');
-      captureRange();
-    });
-  }
-
-  function initChordPaletteViewport() {
-    const palettes = [$('inline-chord-palette'), $('legacy-chord-palette'), $('song-chord-palette')];
-    let queued = false;
-    const update = () => {
-      queued = false;
-      const viewport = window.visualViewport;
-      const height = viewport?.height ?? window.innerHeight;
-      const bottom = (viewport?.offsetTop ?? 0) + height;
-      const compact = window.innerWidth < 768 && height <= 480;
-      if (document.documentElement.classList.contains('compact-chord-viewport') !== compact)
-        document.documentElement.classList.toggle('compact-chord-viewport', compact);
-      for (const palette of palettes) {
-        if (window.innerWidth >= 768 || !palette.getClientRects().length) {
-          for (const name of ['--palette-viewport-space', '--palette-top'])
-            if (palette.style.getPropertyValue(name)) palette.style.removeProperty(name);
-          for (const name of ['has-compact-viewport', 'has-short-viewport'])
-            if (palette.classList.contains(name)) palette.classList.remove(name);
-          continue;
-        }
-        // VisualViewport can shrink for the IME even when the layout viewport does not.
-        const parent = palette.parentElement.getBoundingClientRect();
-        const form = palette.closest('form')?.getBoundingClientRect();
-        const footer = palette.closest('form')?.querySelector('.song-modal-actions')?.getBoundingClientRect();
-        const top = Math.max(parent.top + (palette.id === 'inline-chord-palette' ? 48 : 8), viewport?.offsetTop ?? 0, form?.top ?? 0);
-        const offset = Math.round(top - parent.top) + 'px';
-        if (palette.style.getPropertyValue('--palette-top') !== offset) palette.style.setProperty('--palette-top', offset);
-        const available = Math.max(0, Math.floor(Math.min(bottom, parent.bottom, form?.bottom ?? bottom, footer?.top ?? bottom) - top - 8));
-        const value = available + 'px';
-        if (palette.style.getPropertyValue('--palette-viewport-space') !== value)
-          palette.style.setProperty('--palette-viewport-space', value);
-        for (const [name, active] of [['has-compact-viewport', height <= 480 || available < 240], ['has-short-viewport', available < 148]])
-          if (palette.classList.contains(name) !== active) palette.classList.toggle(name, active);
-      }
-    };
-    const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(update); } };
-    window.addEventListener('resize', schedule, { passive: true });
-    window.visualViewport?.addEventListener('resize', schedule, { passive: true });
-    window.visualViewport?.addEventListener('scroll', schedule, { passive: true });
-    document.addEventListener('scroll', event => {
-      if (event.target instanceof Element && palettes.some(palette => event.target.contains(palette))) schedule();
-    }, { capture: true, passive: true });
-    document.addEventListener('animationend', event => {
-      if (event.target instanceof Element && palettes.some(palette => event.target.contains(palette))) schedule();
-    });
-    if (typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(schedule);
-      palettes.forEach(palette => observer.observe(palette.parentElement));
-    }
-    schedule();
-  }
-
   function initEventListeners() {
     initChordPalette($('inline-chord-palette'), dom.songContent, insertPlainTextIntoContentEditable);
     initChordPalette($('legacy-chord-palette'), dom.inlineSongContent, text => insertCharAtCursor(dom.inlineSongContent, text));
@@ -3047,7 +2752,7 @@
       LibraryStorage.setItem(STORAGE_KEYS.FONT_SIZE, currentFontSize.toString());
       if (selectedSongId) {
         const song = songs.find(item => item.id === selectedSongId);
-        if (song?.fontSize) { song.fontSize = currentFontSize; song.updatedAt = Date.now(); saveSongs(); }
+        if (song?.fontSize) { song.fontSize = currentFontSize; song.updatedAt = nextEditTime(song); saveSongs(); }
         renderSongDetail();
       }
     });
@@ -3382,7 +3087,7 @@
 
     // Keyboard navigation
     document.addEventListener('keydown', (e) => {
-      if ($('library-root')?.inert) return;
+      if ($('library-root')?.inert || $('perf-sheet')) return;
       // Close modals on Escape (except song modal to prevent accidental loss of input)
       if (e.key === 'Escape') {
         if (dismissConfirmation()) { e.preventDefault(); return; }
@@ -3609,10 +3314,11 @@
       const setlistId = fromSetlist ? selectedSetlistId : viewingFromSetlistId;
       const setlist = library.setlists.find(item => item.id === setlistId);
       const ids = setlist ? setlist.songIds : [selectedSongId];
-      const available = ids.filter(id => library.songs.some(song => song.id === id));
-      const index = fromSetlist ? 0 : available[viewingSetlistSongIndex] === selectedSongId
-        ? viewingSetlistSongIndex : Math.max(0, available.indexOf(selectedSongId));
-      const session = new ChordPerformance.PerformanceSession(library.songs, ids, index);
+      const session = new ChordPerformance.PerformanceSession(library.songs, ids);
+      if (!fromSetlist) {
+        const available = session.entries.map(entry => entry.song.id);
+        session.index = Math.max(0, SetlistMembers.position(available, selectedSongId, viewingSetlistSongIndex));
+      }
       if (!session.entries.length) { showToast('There are no available songs to perform.', 'info'); return; }
       if (session.missing) {
         const accepted = await new Promise(resolve => openConfirmModal(
@@ -3627,9 +3333,11 @@
           performanceView = null;
           if (songs.some(song => song.id === id)) {
             if (setlist && setlists.some(item => item.id === setlist.id)) {
-              selectedSetlistId = setlist.id; viewingFromSetlistId = setlist.id;
               const currentSetlist = setlists.find(item => item.id === setlist.id);
-              selectSong(id, true, currentSetlist.songIds.filter(songId => songs.some(song => song.id === songId)).indexOf(id));
+              const members = SetlistMembers.resolve(songs, currentSetlist.songIds);
+              const index = SetlistMembers.position(members.ids, id, session.index);
+              selectedSetlistId = setlist.id;
+              selectSong(id, index >= 0, index);
             } else selectSong(id);
             dom.songContentSection.scrollTop = scroll;
             dom.songActionsButton.focus();
@@ -3703,9 +3411,9 @@
       }
       if (setlistRemoved) selectedSetlistId = null;
       if (viewingSetlistSongIndex >= 0) {
-        const visibleIds = selectedSetlist?.songIds.filter(id => songs.some(song => song.id === id)) || [];
+        const visibleIds = SetlistMembers.resolve(songs, selectedSetlist?.songIds || []).ids;
         // Preserve the occurrence when a setlist contains a song more than once.
-        if (visibleIds[viewingSetlistSongIndex] !== selectedSongId) viewingSetlistSongIndex = visibleIds.indexOf(selectedSongId);
+        viewingSetlistSongIndex = SetlistMembers.position(visibleIds, selectedSongId, viewingSetlistSongIndex);
         if (viewingSetlistSongIndex < 0) viewingFromSetlistId = null;
       }
       if (songChanges.changed || songRemoved || data.reset) renderSongList();
@@ -3764,7 +3472,6 @@
     if (undoCleanup) undoCleanup();
     clearTimeout(undoTimer);
     undoTimer = null;
-    undoData = null;
     $('undo-toast')?.classList.add('hidden');
     dom.searchInput.value = '';
     dom.setlistSearchInput.value = '';

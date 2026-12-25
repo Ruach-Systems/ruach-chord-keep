@@ -16,6 +16,7 @@
   let account = { signedIn: false, status: 'offline', email: '', displayName: '' };
   let dropdownInitialized = false;
   let nativePlatform = false;
+  let maxBackupBytes = Infinity;
   let qrImportSupported = false;
   let avatarSource = '';
   let appLifecycle = null;
@@ -264,6 +265,8 @@
   window.NativeBridge = {
     configure(options) {
       nativePlatform = options?.native === true;
+      if (Number.isSafeInteger(options?.maxBackupBytes) && options.maxBackupBytes > 0)
+        maxBackupBytes = options.maxBackupBytes;
       qrImportSupported = nativePlatform && options?.qrImport === true;
       const versionLabel = document.getElementById('app-version');
       const version = typeof options?.appVersion === 'string' ? options.appVersion.trim() : '';
@@ -273,6 +276,7 @@
       }
       document.getElementById('btn-scan-qr')?.classList.toggle('hidden', !qrImportSupported);
     },
+    get maxBackupBytes() { return maxBackupBytes; },
     get isNative() { return nativePlatform; },
     get supportsQrImport() { return qrImportSupported; },
     async initialize(reference, initialSnapshot) {
@@ -302,6 +306,9 @@
     showToast,
     flush,
     setPerformanceActive(active) { return requireBridge().invokeMethodAsync('SetPerformanceActive', active); },
+    setReaderFullscreen(enabled) { return requireBridge().invokeMethodAsync('SetReaderFullscreen', enabled); },
+    showReaderOutput(output, opening = false) { return requireBridge().invokeMethodAsync('ShowReaderOutput', output, opening === true); },
+    scrollReaderOutput(progress) { return requireBridge().invokeMethodAsync('ScrollReaderOutput', progress); },
     suspendPerformance() { window.dispatchEvent(new Event('performance-suspend')); },
     readPerformanceLibrary() { return requireBridge().invokeMethodAsync('ReadPerformanceLibrary'); },
     savePerformanceDisplay(id, patch) { return requireBridge().invokeMethodAsync('SavePerformanceDisplay', id, patch); },
@@ -349,7 +356,6 @@
     init: updateAccountUI,
     initDropdown,
     onDataChanged() { /* LibraryStorage mutations already queue durable snapshots. */ },
-    onItemDeleted() { /* .NET derives tombstones from saved snapshot differences. */ },
     onRemoteUpdate(callback) { remoteCallback = callback; },
     getUser() { return account.signedIn ? account : null; },
     isSignedIn() { return account.signedIn; }

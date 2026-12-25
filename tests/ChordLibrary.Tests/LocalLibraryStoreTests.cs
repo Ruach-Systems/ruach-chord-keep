@@ -169,6 +169,34 @@ public sealed partial class LocalLibraryStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task ClientSnapshotReusesValidatedRecordsWithoutLosingLegacyDefaultsOrUnknownFields()
+    {
+        const string profile = "user:alice";
+        var initial = await Store.ReadSyncStateAsync(profile);
+        var next = new Dictionary<string, string>
+        {
+            [LibraryStorageKeys.Songs] = """[{"id":"a","title":"A","content":"test","extra":{"n":1},"createdAt":10}]""",
+            [LibraryStorageKeys.LegacyPlaylists] = """[{"id":"set","name":"Set","songIds":["a","a"]}]""",
+            ["chord-library-theme"] = "dark"
+        };
+        await Store.SaveClientSnapshotAsync(profile, initial.Snapshot, next, initial.RemoteRevisions);
+        var saved = await Store.ReadSyncStateAsync(profile);
+        Assert.False(saved.Snapshot.ContainsKey(LibraryStorageKeys.LegacyPlaylists));
+        Assert.Equal("dark", saved.Snapshot["chord-library-theme"]);
+        var song = Assert.Single(LibraryDocument.FromSnapshot(saved.Snapshot).Songs);
+        Assert.Equal(10, LibraryValidation.Modified(song));
+        Assert.Equal(1, song["extra"]!["n"]!.GetValue<int>());
+        await Store.SaveClientSnapshotAsync(profile, next, saved.Snapshot, saved.RemoteRevisions);
+        var unchanged = await Store.ReadSyncStateAsync(profile);
+        Assert.Equal(saved.PendingChanges.Select(change => change.LocalVersion), unchanged.PendingChanges.Select(change => change.LocalVersion));
+
+        next[LibraryStorageKeys.Songs] = new JsonArray(song.DeepClone(), song.DeepClone()).ToJsonString();
+        await Assert.ThrowsAsync<LibraryValidationException>(() =>
+            Store.SaveClientSnapshotAsync(profile, saved.Snapshot, next, saved.RemoteRevisions));
+        Assert.Equal(saved.Snapshot, (await Store.ReadSyncStateAsync(profile)).Snapshot);
+    }
+
+    [Fact]
     public async Task ConcurrentSameRecordClientEditUsesSeenRevisionToForceCloudConflict()
     {
         await Store.AcceptRemoteAsync("user:alice", "songs", "a", Song("a", "Original"), false, 1);

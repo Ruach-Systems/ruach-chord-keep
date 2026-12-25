@@ -22,7 +22,7 @@
     return null;
   }},snapshot);
   NativeBridge.configure({native:false});
-  for(const file of ['qrcode.js','setlist-sort.js','app.js'])await new Promise((resolve,reject)=>{const script=document.createElement('script');script.src='../../src/ChordLibrary.Shared/wwwroot/js/'+file+'?review='+Date.now();script.onload=resolve;script.onerror=reject;document.body.appendChild(script);});
+  await libraryLoader.load();
   NativeBridge.setAccount({signedIn:false,status:'offline',displayName:'',email:''});
   const account=document.createElement('div');account.className='review-account';account.hidden=true;
   account.innerHTML=`<section class="native-dialog native-account" role="dialog" aria-modal="true" aria-labelledby="review-account-title"><img class="native-account-logo native-account-logo-light" src="../../branding/chordkeep/assets/horizontal-primary.svg" alt="ChordKeep" />

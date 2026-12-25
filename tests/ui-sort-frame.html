@@ -4,6 +4,6 @@
 <script>
 const fixtureAssetVersion = Date.now();
 document.querySelectorAll('link[rel="stylesheet"]').forEach(link => link.href += '?fixture=' + fixtureAssetVersion);
-for (const file of ['../src/ChordLibrary.Shared/wwwroot/js/native-bridge.js', '../src/ChordLibrary.Shared/wwwroot/js/view-updates.js', 'ui-sort-browser.js'])
+for (const file of ['../src/ChordLibrary.Shared/wwwroot/js/native-bridge.js', '../src/ChordLibrary.Shared/wwwroot/js/loader.js', 'ui-sort-browser.js'])
   document.write('<script src="' + file + '?fixture=' + fixtureAssetVersion + '"><\/script>');
 </script></body></html>

@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -19,8 +18,7 @@ public sealed class LibraryImportService
     public ImportPreview Preview(string json, LibraryDocument current, bool regenerateIds = false)
     {
         if (string.IsNullOrWhiteSpace(json)) throw new LibraryValidationException("Choose a nonempty JSON backup.");
-        if (Encoding.UTF8.GetByteCount(json) > LibraryValidation.MaximumImportBytes)
-            throw new LibraryValidationException("The import exceeds the 25 MB limit.");
+        LibraryBackup.EnsureSize(json);
         try
         {
             if (JsonNode.Parse(json.TrimStart('\uFEFF'), documentOptions: LibraryValidation.JsonOptions) is not JsonObject root)
@@ -32,13 +30,35 @@ public sealed class LibraryImportService
         catch (InvalidOperationException ex) { throw new LibraryValidationException($"The backup contains an invalid value: {ex.Message}"); }
     }
 
-    public string Export(LibraryDocument document) => new JsonObject
+    public string Export(LibraryDocument document)
     {
-        ["version"] = 2,
-        ["exportedAt"] = DateTimeOffset.UtcNow.ToString("O"),
-        ["songs"] = new JsonArray(document.Songs.Select(x => (JsonNode)x.DeepClone()).ToArray()),
-        ["setlists"] = new JsonArray(document.Setlists.Select(x => (JsonNode)x.DeepClone()).ToArray())
-    }.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        var normalized = LibraryValidation.Validate(document);
+        EnsurePayloadFits(normalized);
+        var json = JsonSerializer.Serialize(new
+        {
+            version = 2,
+            exportedAt = DateTimeOffset.UtcNow,
+            songs = normalized.Songs,
+            setlists = normalized.Setlists
+        });
+        LibraryBackup.EnsureSize(json);
+        return json;
+    }
+
+    // A valid file can still expand through defaults, escaped characters or an existing
+    // collection. Measure the normalized arrays using the same serializer as WriteTo.
+    private static void EnsurePayloadFits(LibraryDocument document)
+    {
+        using var writer = new Utf8JsonWriter(Stream.Null);
+        JsonSerializer.Serialize(writer, document.Songs);
+        writer.Flush();
+        var songBytes = writer.BytesCommitted;
+        writer.Reset(Stream.Null);
+        JsonSerializer.Serialize(writer, document.Setlists);
+        writer.Flush();
+        if (songBytes + writer.BytesCommitted > LibraryValidation.MaximumSnapshotBytes)
+            throw new LibraryValidationException("The combined songs and setlists exceed the 25 MiB library limit.");
+    }
 
     private static ImportPreview BuildPreview(JsonObject root, LibraryDocument current, bool regenerateIds)
     {
@@ -106,7 +126,9 @@ public sealed class LibraryImportService
         var knownSongs = merged.Songs.Select(LibraryValidation.Id).ToHashSet(StringComparer.Ordinal);
         var missing = merged.Setlists.Sum(s => ((JsonArray)s["songIds"]!).Count(id => !knownSongs.Contains(id!.GetValue<string>())));
         if (missing > 0) warnings.Add($"{missing} setlist song reference(s) have no matching song. References were preserved. Affected setlists remain pending for cloud sync until those songs exist in Supabase. Other valid records continue syncing. Import or sync the missing songs, or remove the unresolved references.");
-        LibraryValidation.Validate(merged);
+        // Both input collections are already normalized. Check only their combined limits.
+        LibraryValidation.ValidateCounts(merged);
+        EnsurePayloadFits(merged);
         return new ImportPreview(merged, songsResult.Added, songsResult.Updated, setlistsResult.Added, setlistsResult.Updated, warnings, isSingle);
     }
 
