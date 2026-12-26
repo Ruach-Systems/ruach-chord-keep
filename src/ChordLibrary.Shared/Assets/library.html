@@ -559,6 +559,9 @@
   <!-- Song Modal -->
   <dialog id="sheet-scan" aria-labelledby="scan-title">
     <header>
+      <button id="scan-dashboard-back" class="btn btn-secondary" type="button" aria-label="Back to scanner" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+      </button>
       <h3 id="scan-title">Scan a chord sheet</h3>
       <button id="scan-close" class="btn btn-secondary" type="button" aria-label="Close scanner">×</button>
     </header>
@@ -576,17 +579,24 @@
       </div>
       <div class="scan-personal">
         <label><input id="scan-personal" type="checkbox"> Use personal examples</label>
-        <p class="scan-caption">Optional. Compare similar marks with corrections kept on this device.</p>
+        <p class="scan-caption">Open your learning dashboard or use past corrections. Counts for reviewed scans stay on this device.</p>
         <div id="scan-profile" hidden>
           <label id="scan-writer-label">Local writer name
             <input id="scan-writer" maxlength="64" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Use the same name next time">
           </label>
           <p class="scan-caption" id="scan-scope"></p>
-          <button class="btn btn-secondary" id="scan-clear" type="button">Clear examples</button>
+          <div class="scan-actions">
+            <button class="btn btn-secondary" id="scan-dashboard-open" type="button">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18M7 16l4-5 4 2 6-8"/></svg>
+              Learning dashboard
+            </button>
+            <button class="btn btn-secondary" id="scan-clear" type="button">Clear learning</button>
+          </div>
         </div>
       </div>
       <p class="scan-caption">Recognition runs offline. Photos and examples stay on this device. Only the song you choose to save follows your library’s sync settings.</p>
     </section>
+    <section id="scan-dashboard" aria-label="Personal handwriting progress" hidden></section>
     <section id="scan-review" hidden>
       <div class="scan-label-row"><strong>Scanned page</strong><button id="scan-zoom" class="btn btn-secondary" type="button" aria-pressed="false">Zoom in</button></div>
       <div id="scan-picture" tabindex="0" aria-label="Scanned page preview"><img id="scan-preview" alt="Your scanned handwriting"><div id="scan-band" hidden></div></div>
@@ -595,7 +605,7 @@
       <textarea id="scan-editor" rows="6" maxlength="1000000" wrap="off" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
       <p id="scan-tip" class="scan-caption">Check all chords, punctuation and spacing. You can edit any line.</p>
       <label id="scan-learn-label" hidden><input id="scan-learn" type="checkbox"> Remember my corrections on this device</label>
-      <p id="scan-learn-note" class="scan-caption" hidden>Only replacements with matching line and group counts can be learned.</p>
+      <p id="scan-learn-note" class="scan-caption" hidden>Review counts are saved locally. Check this box to also save matching replacements.</p>
     </section>
     <p id="scan-status" role="status" aria-live="polite" hidden></p>
     <footer id="scan-footer" hidden>

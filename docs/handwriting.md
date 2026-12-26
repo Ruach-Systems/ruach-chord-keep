@@ -11,9 +11,9 @@ In ChordKeep on Windows or Android, open **Add a song → Scan sheet**. Choose *
 
 ## Personal examples and privacy
 
-**Use personal examples** is off by default. When enabled, a scan can consult previous corrections on this device. To teach a correction, separately check **Remember my corrections on this device** before using the text. This saves matching corrections when you transfer the text, even if you later cancel the song. Changed line counts, ambiguous word alignment and long replacements are skipped. Use **Clear examples** twice to delete the selected writer's local examples.
+**Use personal examples** is off by default. When enabled, a scan can consult previous corrections on this device. To teach a correction, separately check **Remember my corrections on this device** before using the text. This saves matching corrections when you transfer the text, even if you later cancel the song. Changed line counts, ambiguous word alignment and long replacements are skipped. Press **Clear learning** twice to delete the selected writer's examples, usage counts and review history. Saved songs are unaffected.
 
-The native app selects the current account by project and profile. A guest must enter a distinct local writer name each time personal examples are enabled. Names are case sensitive after trimming. The same name in the local library accesses the same examples. Names select a profile without authenticating the writer. Keep personalization off on a shared device if that is unsuitable.
+The native app selects the current account by project and profile. A guest must enter a distinct local writer name each time personal examples are enabled. Names are case sensitive after trimming. The same name in the local library accesses the same examples and dashboard. Names select a profile without authenticating the writer. Keep personalization off on a shared device if that is unsuitable.
 
 The scanner uses local CPU inference. It makes no uploads or external API calls, and it disables ONNX Runtime telemetry. The Android manifest removes the runtime's telemetry startup provider. The rest of the app retains its existing network features. A song you explicitly save follows the library's normal backup and sync rules.
 
@@ -23,7 +23,20 @@ The scanner uses local CPU inference. It makes no uploads or external API calls,
 | Camera | ChordKeep removes its temporary capture after reading or cancellation. Android grants temporary access to the capture URI and clears interrupted captures in its dedicated cache at startup. External camera apps and OS settings control any copies they make. |
 | Review | The WebView receives text, flags, line positions and a freshly encoded grayscale preview without source metadata. No image or profile examples go into the library, history, export or sync queue. |
 | Learning | The newest 256 examples per writer are kept under the app's local `handwriting-v1` directory. Files use a hash of the writer scope as the name. A record contains the original reading, correction, aspect ratio and a 32 × 12 representation of the mark. Treat these local files as private. They rely on OS file access controls. |
+| Review statistics | With personal examples on, the native scanner compares your reviewed text in memory. It saves per-example usage counts and dates, plus dates and totals for up to 30 transferred scans. The review log contains no photos or sheet text. Saving a new example still requires **Remember my corrections on this device**. |
 | Future scans | A local suggestion requires the same original reading, similar aspect ratio and high visual similarity. It is always flagged for review. The bundled models remain unchanged. |
+
+## Learning dashboard
+
+Go to **Add a song → Scan sheet → Use personal examples → Learning dashboard**. In the local library, enter the same writer name you used when teaching the scanner. Examples saved in v1.0.19 still work. That version had no usage history, so their counts start at zero.
+
+- **Learned corrections** shows the original reading and what the scanner learned. Different shapes with the same text change share a row. Sort by most used, newest or last used. Counts cover the recorded lifetime of currently saved examples.
+- **Applied** counts occurrences of personal suggestions in scans you transfer using **Use text** or **Append text**. Viewing, cancelling or retaking a scan adds nothing. **Kept** shows how many comparable suggestions you left unchanged. Recent totals include up to 30 scans, even if you later replace an example.
+- **Estimated accuracy** compares each recognized group with your final text before any new correction is learned. The solid line includes personal suggestions. The dashed line shows what the original recognizer read on those same pages. Open **Review history** for dates and individual scan results.
+- The headline compares the latest scored scans with an equally sized preceding set, up to five scans per set. With six scored scans it compares the last three against the first three. Each score is total matches divided by total comparable groups. The change is in percentage points. The chart plots individual scored scans in order.
+- Spaces are ignored. A changed group count excludes the affected line. A changed line count excludes the entire page from scoring. Unscorable suggestions still count as applied. An unchanged error counts as a match, so review carefully and try different pages to gauge improvement.
+
+To check a correction, remember a change such as **B6 → Bb**, then scan that image again with the same writer. If the personal reading appears, use it without editing that group. Reopen the dashboard and look for a new use and a kept suggestion. You can measure results without teaching new examples by leaving **Remember my corrections on this device** unchecked.
 
 ## Recognition and limits
 

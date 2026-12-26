@@ -30,11 +30,24 @@
       {text:'[C]   (G)   |   -   .', top:7200, height:1700, review:true}
     ]};
     let scan = () => sheet;
+    const sampleStats = {
+      reviews:[11,13,12,14,15,16].map((matches,i) => ({
+        at:Date.UTC(2026,11,15+i), groups:16, matches, originalMatches:Math.min(12,matches),
+        uses:i, compared:i, kept:Math.max(0,i-1)
+      })),
+      examples:[
+        { reading:'B6',correction:'Bb',uses:9,compared:9,kept:8,learnedAt:Date.UTC(2026,11,16),lastUsedAt:Date.UTC(2026,11,20) },
+        { reading:'D/F',correction:'D/F#',uses:6,compared:6,kept:2,learnedAt:Date.UTC(2026,11,17),lastUsedAt:Date.UTC(2026,11,18) },
+        { reading:'<i>',correction:'[C]',uses:0,compared:0,kept:0,learnedAt:null,lastUsedAt:null }
+      ]
+    };
+    let stats = () => sampleStats;
     const snapshot = {'chord-library-tour-seen':'2.4','chord-library-tour-features-seen':'2.4'};
     await NativeBridge.initialize({ invokeMethodAsync: async (method,...args) => {
       calls.push([method,...args]);
       if (method === 'ScanHandwriting') return scan();
-      if (method === 'AcceptHandwriting') return args[1] ? 1 : 0;
+      if (method === 'AcceptHandwriting') return args[2] ? 1 : 0;
+      if (method === 'GetHandwritingDashboard') return stats();
     }}, snapshot);
     NativeBridge.configure({native:false});
     check($('btn-scan-sheet').classList.contains('hidden'),'Hidden in preview');
@@ -49,6 +62,8 @@
     const fits = () => dialog.scrollWidth <= dialog.clientWidth + 1 && dialog.offsetWidth <= innerWidth;
     check($('btn-scan-sheet').offsetWidth > 0,'Scan action available from Add song');
     if (view === 'add') return;
+    if (new URLSearchParams(location.search).get('theme') === 'light')
+      document.documentElement.dataset.theme = 'light';
     open();
     check(dialog.open && fits() && !$('scan-personal').checked,'Start layout and default privacy');
     if (view === 'start') return;
@@ -75,7 +90,52 @@
     click('personal');
     click('camera');
     check(invoked('ScanHandwriting').length === 1,'Guest cannot share unnamed examples');
+    click('dashboard-open');
+    check(!invoked('GetHandwritingDashboard').length,'Dashboard requires a named local writer');
     update($('scan-writer'),'Alex');
+    if (view === 'empty') stats = () => ({reviews:[],examples:[]});
+    click('dashboard-open');
+    await frame();
+    const dashboard = $('scan-dashboard');
+    if (view === 'dashboard' || view === 'empty') return;
+    check(invoked('GetHandwritingDashboard')[0][1] === 'Alex' && fits() &&
+      dashboard.querySelector('.learning-scope').textContent.includes('Alex'),'Dashboard uses the selected writer and fits');
+    check(dashboard.querySelector('.learning-score strong').textContent === '93.8%' &&
+      dashboard.querySelector('.learning-change').textContent === '+18.8 pts' &&
+      dashboard.querySelectorAll('.learning-graph polyline').length === 2,'Comparable windows and both chart series');
+    check([...dashboard.querySelectorAll('.learning-axis span')].every(t => t.offsetHeight <= 17),
+      'Chart percentages stay horizontal on phones');
+    check(dashboard.querySelectorAll('.learning-point').length === 6 &&
+      dashboard.querySelector('.learning-counts').textContent.includes('10/15'),'Scan trend and kept suggestions');
+    check(dashboard.querySelector('.learning-pairs bdi').textContent === 'B6' &&
+      dashboard.querySelector('.learning-pairs').textContent.includes('<i>') &&
+      !dashboard.querySelector('.learning-pairs i'),'Most-used pair first and saved text rendered literally');
+    const sort = dashboard.querySelector('.learning-sort');
+    sort.value = 'learnedAt';
+    sort.dispatchEvent(new Event('change'));
+    check(dashboard.querySelector('.learning-pairs bdi').textContent === 'D/F','Can sort by newest correction');
+    dashboard.querySelector('.learning-log summary').click();
+    check(dashboard.querySelectorAll('.learning-log .learning-row').length === 6 && fits(),'Review history fits');
+    SheetScanner.back();
+    check(dialog.open && dashboard.hidden && !dashboard.textContent && $('scan-writer').value === 'Alex',
+      'Back clears the dashboard and returns to scanner');
+    stats = () => ({reviews:[],examples:[]});
+    click('dashboard-open');
+    await frame();
+    check(dashboard.textContent.includes('No score yet') && dashboard.textContent.includes('No saved corrections') &&
+      !dashboard.querySelector('.learning-score'),'Empty writer has no invented score');
+    click('dashboard-back');
+    stats = () => ({reviews:[sampleStats.reviews[0]],examples:[]});
+    click('dashboard-open');
+    await frame();
+    check(!dashboard.querySelector('.learning-change') && !dashboard.querySelector('.learning-graph') &&
+      dashboard.textContent.includes('another comparable scan'),'Single scan has no fabricated trend');
+    click('dashboard-back');
+    stats = () => Promise.reject(new Error('unavailable'));
+    click('dashboard-open');
+    await frame();
+    check(dashboard.hidden && !dashboard.textContent && $('scan-status').textContent.includes('Could not open'),
+      'Read failure leaves scanning available');
     click('clear');
     check(!invoked('ForgetHandwriting').length,'Deletion requires confirmation');
     click('clear');
@@ -90,7 +150,7 @@
     click('learn');
     click('accept');
     await frame();
-    check(invoked('AcceptHandwriting').at(-1)[2] === corrected,'Only opted-in corrections cross the bridge');
+    check(invoked('AcceptHandwriting').at(-1)[2] === corrected && invoked('AcceptHandwriting').at(-1)[3] === true,'Saving examples requires separate consent');
     open();
     check(!$('scan-personal').checked && !$('scan-writer').value,'Fresh consent on next scan');
     click('image');
@@ -117,6 +177,12 @@
     open();
     click('personal');
     check($('scan-writer-label').hidden,'Account scope comes from the native host');
+    stats = () => sampleStats;
+    click('dashboard-open');
+    await frame();
+    check(invoked('GetHandwritingDashboard').at(-1)[1] === null &&
+      dashboard.querySelector('.learning-scope').textContent.includes('Current account'),'Account dashboard trusts native scope');
+    click('dashboard-back');
     scan = () => sheet;
     click('image');
     await frame();
@@ -125,7 +191,7 @@
     check($('scan-accept').textContent === 'Use text' && !destination.value,'Blank draft still empty during review');
     click('accept');
     await frame();
-    check(destination.value === fresh && invoked('AcceptHandwriting').at(-1)[2] === null,
+    check(destination.value === fresh && invoked('AcceptHandwriting').at(-1)[2] === fresh && invoked('AcceptHandwriting').at(-1)[3] === false,
       'Use text keeps leading and trailing spaces and blank lines without learning');
     $('song-title-input').value = 'Scanner fixture';
     $('song-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
@@ -133,7 +199,19 @@
     const saved = invoked('SaveStorage').at(-1)[1];
     const songs = JSON.parse(saved['chord-library-songs']);
     check(songs.length === 1 && songs[0].content === fresh && !JSON.stringify(saved).includes(image.slice(0,64)) &&
-      !JSON.stringify(saved).includes('Alex'),'Only the approved text reaches song storage');
+      !JSON.stringify(saved).includes('Alex') && !JSON.stringify(saved).includes('lastUsedAt'),
+      'Only the approved text reaches song storage');
+    $('btn-add-song').click();
+    open();
+    click('personal');
+    let resolveDashboard;
+    stats = () => new Promise(resolve => { resolveDashboard = resolve; });
+    click('dashboard-open');
+    await frame();
+    NativeBridge.replaceSnapshot({...snapshot},true);
+    resolveDashboard(sampleStats);
+    await frame();
+    check(!dialog.open && dashboard.hidden && !dashboard.textContent,'Late dashboard data discarded after account switch');
   } catch (error) {
     results.push('FAIL ' + error.stack);
   }

@@ -503,28 +503,51 @@ public sealed class AppSessionTests : IDisposable
         await review.ScanHandwriting("1",false,true,"untrusted");
         string account = $"account\n{Alpha}/\nuser:{Owner}";
         Assert.Equal(account,scanner.Scope);
+        Assert.Throws<InvalidOperationException>(() => review.GetHandwritingDashboard("other"));
         Assert.Throws<InvalidOperationException>(() => review.ForgetHandwriting("other"));
-        Assert.Throws<InvalidOperationException>(() => review.AcceptHandwriting("stale","Bb"));
-        Assert.Equal(1,review.AcceptHandwriting("1","Bb"));
-        Assert.Throws<InvalidOperationException>(() => review.AcceptHandwriting("1","Bb"));
+        Assert.Throws<InvalidOperationException>(() => review.AcceptHandwriting("stale","Bb",true));
+        Assert.Equal(1,review.AcceptHandwriting("1","Bb",true));
+        Assert.Throws<InvalidOperationException>(() => review.AcceptHandwriting("1","Bb",true));
+        review.GetHandwritingDashboard("other");
+        Assert.Equal(account,scanner.DashboardScope);
         review.ForgetHandwriting("other");
         Assert.Equal(account,scanner.Cleared);
 
         await review.ScanHandwriting("2",false,true,null);
         await app.Auth!.SignOutAsync();
         app.SelectAccount();
-        Assert.Throws<InvalidOperationException>(() => review.AcceptHandwriting("2","F#"));
+        Assert.Throws<InvalidOperationException>(() => review.AcceptHandwriting("2","F#",true));
         review.StopScan();
         await Assert.ThrowsAsync<ArgumentException>(() => review.ScanHandwriting("3",false,true,"   "));
         await review.ScanHandwriting("4",false,true," Alex ");
         Assert.Equal("guest\nAlex",scanner.Scope);
-        Assert.Equal(0,review.AcceptHandwriting("4",null));
+        Assert.Equal(0,review.AcceptHandwriting("4",null,true));
+        Assert.Throws<ArgumentException>(() => review.GetHandwritingDashboard("  "));
+        review.GetHandwritingDashboard(" Alex ");
+        Assert.Equal("guest\nAlex",scanner.DashboardScope);
         review.ForgetHandwriting("Alex");
         Assert.Equal("guest\nAlex",scanner.Cleared);
         await review.ScanHandwriting("5",false,false,"Alex");
         Assert.Null(scanner.Scope);
-        Assert.Equal(0,review.AcceptHandwriting("5","F#"));
+        Assert.Equal(0,review.AcceptHandwriting("5","F#",true));
         Assert.Equal(1,scanner.Writes);
+        Assert.Equal(1,scanner.Reviews);
+        await review.ScanHandwriting("6",false,true,"Alex");
+        Assert.Equal(0,review.AcceptHandwriting("6","Bb",false));
+        Assert.Equal(1,scanner.Writes);
+        Assert.Equal(2,scanner.Reviews);
+    }
+
+    [Fact]
+    public async Task FullStorageLetsTheWriterRetryWithoutSavingExamples()
+    {
+        var app = await SignedAppAsync();
+        var scanner = new TestScanner { NoSpace = true };
+        var review = new HandwritingSession(app,scanner);
+        await review.ScanHandwriting("1",false,true,null);
+        Assert.Throws<IOException>(() => review.AcceptHandwriting("1","Bb",true));
+        Assert.Null(review.AcceptHandwriting("1","Bb",false));
+        Assert.Throws<InvalidOperationException>(() => review.AcceptHandwriting("1","Bb",false));
     }
 
     [Fact]
@@ -540,7 +563,7 @@ public sealed class AppSessionTests : IDisposable
         scanner.WaitForCamera.SetResult();
         Assert.Null(await delayed);
         review.CancelHandwriting("1");
-        Assert.Equal(1,review.AcceptHandwriting("2","F#"));
+        Assert.Equal(1,review.AcceptHandwriting("2","F#",true));
         Assert.Equal(1,scanner.Writes);
     }
 
@@ -551,6 +574,14 @@ public sealed class AppSessionTests : IDisposable
         public string? Scope { get; private set; }
         public string? Cleared { get; private set; }
         public int Writes { get; private set; }
+        public int Reviews { get; private set; }
+        public bool NoSpace { get; set; }
+        public string? DashboardScope { get; private set; }
+        public HandwritingDashboard Dashboard(string owner)
+        {
+            DashboardScope = owner;
+            return new([],[]);
+        }
         public void Forget(string owner) => Cleared = owner;
         public async Task<HandwritingDraft?> ScanAsync(bool camera, string? owner, CancellationToken ct)
         {
@@ -560,7 +591,11 @@ public sealed class AppSessionTests : IDisposable
                 CameraToken = ct;
                 await WaitForCamera.Task;
             }
-            return new(new([],string.Empty), _ => ++Writes);
+            return new(new([],string.Empty), (_,remember) => {
+                if (NoSpace) throw new IOException("Unavailable");
+                Reviews++;
+                return remember ? ++Writes : 0;
+            });
         }
     }
 

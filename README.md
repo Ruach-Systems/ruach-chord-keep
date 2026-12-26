@@ -1,6 +1,6 @@
 # ChordKeep — .NET MAUI Blazor Hybrid
 
-[Scan handwritten chord sheets](docs/handwriting.md) in the native apps with **Add a song → Scan sheet**. Review the page and correct the text before saving. Recognition works offline, with optional local examples per writer.
+[Scan handwritten chord sheets](docs/handwriting.md) in the native apps with **Add a song → Scan sheet**. Review the page and correct the text before saving. Recognition works offline, with optional local examples per writer. The [learning dashboard](docs/handwriting.md#learning-dashboard) tracks saved corrections, how often you keep suggestions and estimated accuracy over time.
 
 [Performance mode](docs/performance-mode.md) provides a focused live reader for songs and setlists, with a stable session, saved display settings, keyboard pedal controls, optional timed advancement, full screen and native second-screen output.
 

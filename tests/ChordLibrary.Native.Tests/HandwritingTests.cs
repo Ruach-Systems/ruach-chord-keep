@@ -73,11 +73,9 @@ public sealed class HandwritingTests(ITestOutputHelper output) : IDisposable
         var first = Read(examples:alice);
         Assert.False(Directory.Exists(directory));
         var original = string.Join('\n',first.Lines.Select(l => l.Text));
-        Assert.Equal(0,alice.Learn(first, original));
-        Assert.Equal(0,alice.Learn(first, "inserted\n" + original));
-        Assert.Equal(0,alice.Learn(first, original.Replace("F#", "F #")));
+        Assert.Empty(alice.Dashboard().Reviews);
         Assert.False(Directory.Exists(directory));
-        Assert.Equal(1,alice.Learn(first,original.Replace("Bb","B♭")));
+        Assert.Equal(1,alice.RecordReview(first,original.Replace("Bb","B♭"),true));
         var second = Read(examples:new LocalExamples(directory,"account\nsite1\nalice"));
         Assert.Contains("B♭",second.Lines[1].Text);
         Assert.True(second.Lines[1].Personalized && second.Lines[1].Review);
@@ -92,7 +90,102 @@ public sealed class HandwritingTests(ITestOutputHelper output) : IDisposable
         Assert.True(File.Exists(file));
         alice.Clear();
         Assert.False(File.Exists(file));
+        Assert.Empty(alice.Dashboard().Reviews);
+        Assert.Empty(alice.Dashboard().Examples);
         Assert.Equal(first.Lines, Read(examples:alice).Lines);
+    }
+
+    private static string Text(ScannedSheet page) => string.Join('\n',page.Lines.Select(l => l.Text));
+
+    [Fact]
+    public void DashboardScoresBeforeLearningAndTracksKeptAndOverriddenSuggestions()
+    {
+        var writer = new LocalExamples(directory,"guest\nAlex");
+        var first = Read(examples:writer);
+        var original = Text(first);
+        var corrected = original.Replace("Bb","B♭");
+        Assert.Equal(1,writer.RecordReview(first,corrected,true));
+        var taught = writer.Dashboard();
+        var example = Assert.Single(taught.Examples);
+        Assert.Equal(("Bb","B♭",0), (example.Reading,example.Correction,example.Uses));
+        Assert.NotNull(example.LearnedAt);
+        Assert.Null(example.LastUsedAt);
+        var score = Assert.Single(taught.Reviews);
+        Assert.Equal((16,15,15,0), (score.Groups,score.OriginalMatches,score.Matches,score.Uses));
+
+        var personalized = Read(examples:writer);
+        Assert.Equal(corrected,Text(personalized));
+        Assert.Equal(0,writer.Dashboard().Examples.Single().Uses); // Preview alone never counts.
+        Assert.Equal(0,writer.RecordReview(personalized,corrected,false));
+        Assert.Equal(0,writer.RecordReview(personalized,original,false));
+        var reopened = new LocalExamples(directory,"guest\nAlex").Dashboard();
+        var used = Assert.Single(reopened.Examples);
+        Assert.Equal((2,2,1),(used.Uses,used.Compared,used.Kept));
+        Assert.NotNull(used.LastUsedAt);
+        Assert.Equal((15,16,1),(reopened.Reviews[1].OriginalMatches,reopened.Reviews[1].Matches,reopened.Reviews[1].Kept));
+        Assert.Equal((16,15,0),(reopened.Reviews[2].OriginalMatches,reopened.Reviews[2].Matches,reopened.Reviews[2].Kept));
+        Assert.Empty(new LocalExamples(directory,"guest\nOther").Dashboard().Reviews);
+        Assert.Equal(1,writer.RecordReview(personalized,original,true));
+        Assert.Empty(writer.Dashboard().Examples);
+        Assert.Equal(1,writer.Dashboard().Reviews[^1].Uses);
+        Assert.Equal(original,Text(Read(examples:writer)));
+    }
+
+    [Fact]
+    public void AmbiguousEditsDoNotBecomeExamplesOrFalseMatchesAndHistoryIsBounded()
+    {
+        var writer = new LocalExamples(directory,"guest\nAlex");
+        var first = Read(examples:writer);
+        var corrected = Text(first).Replace("Bb","B♭");
+        writer.RecordReview(first,corrected,true);
+        var personal = Read(examples:writer);
+        Assert.Equal(0,writer.RecordReview(personal,"new line\n"+corrected,true));
+        Assert.Equal(0,writer.RecordReview(personal,corrected.Replace("F#","F #"),true));
+        var dashboard = writer.Dashboard();
+        Assert.Equal(0,dashboard.Reviews[1].Groups);
+        Assert.Equal(12,dashboard.Reviews[2].Groups);
+        Assert.Equal((2,0,0),(dashboard.Examples[0].Uses,dashboard.Examples[0].Compared,dashboard.Examples[0].Kept));
+        for (int i=0;i<30;i++)
+            writer.RecordReview(personal,corrected.Replace("Am","private-annotation"),false);
+        var history = writer.Dashboard();
+        Assert.Equal(30,history.Reviews.Length);
+        Assert.All(history.Reviews,r=>Assert.Equal((16,15),(r.Groups,r.Matches)));
+        Assert.Equal(32,Assert.Single(history.Examples).Uses);
+        var file = Assert.Single(Directory.GetFiles(directory,"*",SearchOption.AllDirectories));
+        Assert.DoesNotContain("private-annotation",System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(file)));
+    }
+
+    [Fact]
+    public void ExistingWriterFilesOpenWithoutInventingHistoryAndUpgradeOnFirstReview()
+    {
+        var writer = new LocalExamples(directory,"guest\nPrior");
+        var first = Read(examples:writer);
+        var edited = Text(first).Replace("Bb","B♭");
+        writer.RecordReview(first,edited,true);
+        var file = Assert.Single(Directory.GetFiles(directory,"*",SearchOption.AllDirectories));
+        // Keep only the original v1.0.19 count and single example.
+        using (var stream = File.Open(file,FileMode.Open,FileAccess.ReadWrite))
+        using (var reader = new BinaryReader(stream))
+        {
+            Assert.Equal(1,reader.ReadInt32());
+            reader.ReadString();
+            reader.ReadString();
+            reader.ReadSingle();
+            reader.ReadBytes(32*12);
+            stream.SetLength(stream.Position);
+        }
+        var bytes = File.ReadAllBytes(file);
+        var prior = writer.Dashboard();
+        Assert.Empty(prior.Reviews);
+        Assert.Null(Assert.Single(prior.Examples).LearnedAt);
+        Assert.Equal(bytes,File.ReadAllBytes(file));
+        var page = Read(examples:writer);
+        Assert.Equal(edited,Text(page));
+        writer.RecordReview(page,edited,false);
+        var updated = writer.Dashboard();
+        Assert.Equal(1,updated.Examples[0].Uses);
+        Assert.Equal(1,Assert.Single(updated.Reviews).Kept);
+        Assert.Null(updated.Examples[0].LearnedAt);
     }
 
     [Fact]

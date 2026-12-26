@@ -10,6 +10,7 @@
   }
 
   function resetPage() {
+    resetDashboard();
     if (id) NativeBridge.cancelHandwriting(id).catch(() => {});
     id = null;
     original = '';
@@ -56,6 +57,7 @@
   }
   function back() {
     if (!dialog?.open) return false;
+    if (!el('dashboard').hidden) return leaveDashboard();
     discard('close', reset);
     return true;
   }
@@ -67,6 +69,51 @@
       el('writer').focus();
     }
     return value;
+  }
+
+  function setWriterBusy(busy) {
+    for (const field of ['dashboard-open','clear','writer','personal','camera','image'])
+      el(field).disabled = busy;
+  }
+
+  function resetDashboard() {
+    serial++;
+    el('dashboard').replaceChildren();
+    el('dashboard').hidden = el('dashboard-back').hidden = true;
+    setWriterBusy(false);
+  }
+
+  function leaveDashboard() {
+    resetDashboard();
+    el('title').textContent = 'Scan a chord sheet';
+    el('start').hidden = false;
+    message();
+    el('dashboard-open').focus();
+    return true;
+  }
+
+  async function showDashboard() {
+    const name = writer();
+    if (name === '' || id || !el('personal').checked) return;
+    pendingAction = null;
+    const request = ++serial;
+    el('start').hidden = true;
+    el('dashboard-back').hidden = el('dashboard').hidden = false;
+    el('title').textContent = 'Learning dashboard';
+    dialog.scrollTop = 0;
+    el('dashboard-back').focus({ preventScroll:true });
+    message('Loading local examples…');
+    try {
+      const data = await NativeBridge.handwritingDashboard(name);
+      if (request !== serial || !dialog.open) return;
+      message();
+      LearningDashboard.render(el('dashboard'),data,name);
+      dialog.scrollTop = 0;
+    } catch {
+      if (request !== serial) return;
+      leaveDashboard();
+      message('Could not open your learning dashboard. Try again.');
+    }
   }
 
   function focusLine(index) {
@@ -144,16 +191,17 @@
     accepting = true;
     el('editor').readOnly = true;
     el('accept').disabled = el('retake').disabled = el('close').disabled = true;
-    const learn = el('personal').checked && el('learn').checked && text !== original;
+    const personal = el('personal').checked;
+    const learn = personal && el('learn').checked && text !== original;
     try {
-      const count = await NativeBridge.acceptHandwriting(current, learn ? text : null);
+      const count = await NativeBridge.acceptHandwriting(current, personal ? text : null, learn);
       if (id !== current || !dialog.open) return;
       reset();
       destination.value = next;
       destination.dispatchEvent(new Event('input',{bubbles:true}));
       destination.focus();
       destination.setSelectionRange(next.length,next.length);
-      const note = !learn ? 'Text added to your draft.' : count > 0 ?
+      const note = count === null ? 'Text added. Review counts could not be saved.' : !learn ? 'Text added to your draft.' : count > 0 ?
         'Text added. Personal examples updated.' : 'Text added. No matching corrections to remember.';
       NativeBridge.showToast(note, 'info');
     } catch {
@@ -179,14 +227,16 @@
       el('title').textContent = 'Scan a chord sheet';
       el('writer-label').hidden = SyncService.isSignedIn();
       el('scope').textContent = SyncService.isSignedIn() ? 'Only for this account on this device.' :
-        'Anyone using the same name in this local library shares its examples.';
+        'Anyone using this name shares its examples and history.';
       dialog.showModal();
       el('camera').focus();
     };
     el('camera').onclick = () => start(true);
     el('image').onclick = () => start(false);
     dialog.oncancel = event => { event.preventDefault(); back(); };
-    el('close').onclick = back;
+    el('close').onclick = () => discard('close', reset);
+    el('dashboard-open').onclick = showDashboard;
+    el('dashboard-back').onclick = leaveDashboard;
     el('retake').onclick = () => discard('retake', () => {
       resetPage();
       el('title').textContent = 'Scan a chord sheet';
@@ -213,9 +263,17 @@
     el('clear').onclick = () => {
       const name = writer();
       if (name === '') return;
-      confirmAction('clear','Press Clear examples again to delete this writer’s local examples.',async () => {
-        try { await NativeBridge.forgetHandwriting(name); message('Local examples cleared.'); }
-        catch { message('Could not clear examples. Please try again.'); }
+      confirmAction('clear','Press Clear learning again to delete this writer’s examples and review history.',async () => {
+        const request = ++serial;
+        setWriterBusy(true);
+        try {
+          await NativeBridge.forgetHandwriting(name);
+          if (request === serial) message('Local examples and review history cleared.');
+        } catch {
+          if (request === serial) message('Could not clear data. Please try again.');
+        } finally {
+          if (request === serial) setWriterBusy(false);
+        }
       });
     };
   }

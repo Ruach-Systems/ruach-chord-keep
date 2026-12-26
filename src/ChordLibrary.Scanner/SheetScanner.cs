@@ -115,7 +115,7 @@ public static class SheetScanner
                 var suggestion = LocalExamples.Match(known, token);
                 if (suggestion != null)
                 {
-                    token = token with { Display = suggestion };
+                    token = token with { Display = suggestion.Stats.Correction };
                     personalized = true;
                 }
                 tokens.Add(token);

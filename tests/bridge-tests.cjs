@@ -68,7 +68,47 @@ test('all shipped JavaScript parses, including the loader dependency order', () 
   for (const file of fs.readdirSync(scripts).filter(file => file.endsWith('.js'))) {
     new vm.Script(fs.readFileSync(path.join(scripts, file), 'utf8'), { filename: file });
   }
-  assert.match(fs.readFileSync(path.join(scripts, 'loader.js'), 'utf8'), /'view-updates.js', 'sheet-scanner.js', 'reader-output.js', 'performance.js', 'app.js'/);
+  assert.match(fs.readFileSync(path.join(scripts, 'loader.js'), 'utf8'), /'view-updates.js', 'learning-dashboard.js', 'sheet-scanner.js', 'reader-output.js', 'performance.js', 'app.js'/);
+});
+
+function learningDashboard() {
+  const context = vm.createContext({window:{}});
+  vm.runInContext(fs.readFileSync(path.join(scripts, 'learning-dashboard.js'), 'utf8'),context);
+  return context.window.LearningDashboard;
+}
+
+test('scanner trend compares equally sized periods and weights by group count', () => {
+  const dashboard = learningDashboard();
+  const scan = (groups,matches,originalMatches) => ({groups,matches,originalMatches,uses:1,compared:1,kept:1});
+  const stats = dashboard.summarize([
+    scan(9,9,8),scan(1,0,1),scan(0,0,0),scan(1,1,0),scan(9,6,5)
+  ]);
+  assert.equal(stats.current,70);
+  assert.equal(stats.previous,90);
+  assert.equal(stats.base,50);
+  assert.equal(stats.uses,5);
+  assert.equal(stats.points.length,4);
+  assert.equal(dashboard.summarize([scan(0,0,0)]).current,null);
+  assert.equal(dashboard.summarize([scan(1,0,0)]).current,0);
+  assert.equal(dashboard.summarize([scan(1,1,0)]).previous,null);
+  const bounded = dashboard.summarize([scan(100,0,0),...Array(10).fill(scan(1,1,1))]);
+  assert.equal(bounded.size,5);
+  assert.equal(bounded.previous,100);
+});
+
+test('dashboard combines shape variants without merging distinct corrections', () => {
+  const dashboard = learningDashboard();
+  const first = {reading:'B6',correction:'Bb',learnedAt:null,lastUsedAt:null,uses:0,compared:0,kept:0};
+  const rows = dashboard.pairs([first,{...first,learnedAt:11,lastUsedAt:13,uses:3,compared:2,kept:1},
+    {...first,correction:'B♭'}]);
+  assert.equal(rows.length,2);
+  assert.equal(rows[0].samples,2);
+  assert.equal(rows[0].uses,3);
+  assert.equal(rows[0].compared,2);
+  assert.equal(rows[0].kept,1);
+  assert.equal(rows[0].lastUsedAt,13);
+  assert.equal(rows[1].uses,0);
+  assert.equal(first.uses,0);
 });
 
 function viewContext() {

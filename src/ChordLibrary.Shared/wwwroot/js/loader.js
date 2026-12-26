@@ -3,7 +3,7 @@
   'use strict';
   const source = new URL(document.currentScript.src);
   const files = ['qrcode.js', 'setlist-sort.js', 'setlist-members.js', 'chord-sheet.js', 'chord-palette.js',
-    'view-updates.js', 'sheet-scanner.js', 'reader-output.js', 'performance.js', 'app.js'];
+    'view-updates.js', 'learning-dashboard.js', 'sheet-scanner.js', 'reader-output.js', 'performance.js', 'app.js'];
 
   window.libraryLoader = {
     async load() {

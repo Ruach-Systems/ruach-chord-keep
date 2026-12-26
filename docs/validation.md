@@ -1,6 +1,12 @@
 # Validation
 
-## Offline handwriting scanner (after v1.0.18, unreleased)
+## Learning dashboard (unreleased)
+
+- **290 .NET tests** passed across Core (128), Shared (41), Native (27) and simulated Supabase (94). Tests cover opening v1.0.19 examples, persistence, scoring before learning, accepted and overridden suggestions, excluded edits, history retention, clearing, writer isolation and storage failures.
+- **50 JavaScript tests** passed, including weighted comparison windows and combining different samples for one correction. All **36 scanner browser checks** passed at each of 320 × 568, 414 × 896, 678 × 360 and 1280 × 800 with a simulated native bridge. The checks include label layout, sorting, data loading errors and switching accounts before a dashboard response arrives.
+- Windows Debug and preview builds and Android Debug compilation completed without warnings or errors. The 12 handwriting tests also passed with unavailable proxies. The dashboard still needs a real-device test after upgrading from v1.0.19.
+
+## Offline handwriting scanner (v1.0.19 draft)
 
 - All **286 .NET tests** passed across Core (128), Shared (40), Native (24) and simulated Supabase (94). All **48 JavaScript tests** and syntax checks on 17 scripts passed.
 - With no calibration, **308 of 320 groups** and **52 of 60 complete rows** matched exactly on [20 writer fixtures](../tests/ChordLibrary.Native.Tests/Handwriting). Each sheet combines real pen traces from a separate test writer with generated marks in a controlled layout. Punctuation rules were refined using these fixtures. They cannot establish accuracy for real phone photos. Additional tests cover a tilted, shaded JPEG, indentation, a blank line, headings, unreadable images, cancellation and local correction isolation and clearing.

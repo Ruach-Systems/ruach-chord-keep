@@ -346,8 +346,11 @@
     scanHandwriting(id, camera, personal, writer) {
       return requireBridge().invokeMethodAsync('ScanHandwriting', id, camera, personal, writer);
     },
-    acceptHandwriting(id, corrections) {
-      return requireBridge().invokeMethodAsync('AcceptHandwriting', id, corrections);
+    acceptHandwriting(id, reviewed, remember) {
+      return requireBridge().invokeMethodAsync('AcceptHandwriting', id, reviewed, remember);
+    },
+    handwritingDashboard(writer) {
+      return requireBridge().invokeMethodAsync('GetHandwritingDashboard', writer);
     },
     cancelHandwriting(id) { return requireBridge().invokeMethodAsync('CancelHandwriting', id); },
     forgetHandwriting(writer) { return requireBridge().invokeMethodAsync('ForgetHandwriting', writer); },

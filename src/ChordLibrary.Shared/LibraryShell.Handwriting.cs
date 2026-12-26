@@ -1,3 +1,4 @@
+using ChordLibrary.Core;
 using Microsoft.JSInterop;
 
 namespace ChordLibrary.Shared;
@@ -13,7 +14,11 @@ public partial class LibraryShell
         Handwriting.ScanHandwriting(id, camera, personal, guest);
 
     [JSInvokable]
-    public int AcceptHandwriting(string id, string? corrections) => Handwriting.AcceptHandwriting(id, corrections);
+    public int? AcceptHandwriting(string id, string? reviewed, bool remember) =>
+        Handwriting.AcceptHandwriting(id, reviewed, remember);
+
+    [JSInvokable]
+    public HandwritingDashboard GetHandwritingDashboard(string? guest) => Handwriting.GetHandwritingDashboard(guest);
 
     [JSInvokable]
     public void CancelHandwriting(string id) => handwriting?.CancelHandwriting(id);

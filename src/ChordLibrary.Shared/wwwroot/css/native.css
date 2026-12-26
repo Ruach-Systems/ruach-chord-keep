@@ -171,3 +171,71 @@
   #sheet-scan header,#sheet-scan footer { position:static; }
   #scan-picture { max-height:150px; }
 }
+
+/* Personal learning stays inside the scanner's modal and follows its theme. */
+#sheet-scan #scan-dashboard-back { flex:none; padding:0; width:44px; }
+#scan-dashboard-back svg { height:20px; width:20px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+#scan-dashboard-back:not([hidden]) + h3 { flex:1; }
+#sheet-scan #scan-dashboard-open { border:1px solid var(--border-color); }
+#sheet-scan #scan-clear { flex:none; color:var(--accent); }
+#scan-profile .scan-actions { gap:4px; margin-top:10px; }
+#sheet-scan #scan-dashboard { font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+#scan-dashboard h4 { font:800 16px/1.35 Manrope,var(--font-family); margin:0; }
+#scan-dashboard summary {
+  cursor:pointer; min-height:44px; padding:11px 0; font-weight:600; font-size:14px;
+}
+#scan-dashboard details[open] summary { color:var(--accent); }
+#scan-dashboard details p { margin-bottom:10px; }
+.learning-scope,.learning-heading,.learning-dates,.learning-row {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+}
+.learning-scope span { flex:none; }
+.learning-card { border-radius:var(--radius-card); background:var(--bg-primary); padding:16px; }
+#scan-dashboard .learning-card p { margin-top:6px; }
+.learning-score,.learning-legend,.learning-pair { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; }
+.learning-score { margin:6px 0; }
+.learning-score strong { font:800 34px/1.2 Manrope,var(--font-family); letter-spacing:-.025em; }
+.learning-change { font-size:13px; font-weight:700; padding:3px 8px; background:var(--bg-card); border-radius:var(--radius-control); }
+.learning-legend { font-weight:600; font-size:13px; margin:12px 0; gap:6px 16px; }
+.learning-legend span { display:flex; gap:6px; align-items:center; }
+.learning-legend span::before { content:""; display:inline-block; width:16px; }
+.learning-with::before { border-top:3px solid var(--accent); }
+.learning-without::before { border-top:2px dashed var(--text-secondary); }
+.learning-graph { position:relative; height:104px; margin:20px 5px 10px 44px; }
+.learning-graph svg { width:100%; height:100%; overflow:visible; fill:none; }
+.learning-graph :is(polyline,line) { vector-effect:non-scaling-stroke; }
+.learning-gridline { stroke:var(--border-color); opacity:.45; }
+.learning-base-line { stroke:var(--text-secondary); stroke-dasharray:4 4; stroke-width:2; }
+.learning-personal-line { stroke:var(--accent); stroke-width:2.5; stroke-linejoin:round; }
+.learning-point { position:absolute; transform:translate(-50%,-50%); width:6px; height:6px; border-radius:50%; background:var(--accent); }
+.learning-axis {
+  white-space:nowrap; width:max-content;
+  position:absolute; top:-8px; bottom:-8px; right:calc(100% + 8px); color:var(--text-secondary);
+  display:flex; flex-direction:column; align-items:end; justify-content:space-between; font-size:12px; line-height:16px;
+}
+#scan-dashboard .learning-dates { margin-left:40px; font-size:12px; gap:4px; }
+.learning-help { margin:10px 0 -10px; border-top:1px solid var(--border-color); }
+.learning-counts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); text-align:center; }
+.learning-counts strong { font:800 20px/1.4 Manrope,var(--font-family); }
+.learning-counts > div + div { border-left:1px solid var(--border-color); }
+.learning-log { border-block:1px solid var(--border-color); }
+.learning-heading { flex-wrap:wrap; }
+.learning-sort {
+  min-height:44px; padding:6px 10px; font:inherit; color:var(--text-primary);
+  border:1px solid var(--border-color); border-radius:var(--radius-control); background:var(--bg-primary);
+}
+.learning-row { padding:12px 0; }
+.learning-row + .learning-row { border-top:1px solid color-mix(in srgb,var(--border-color) 55%,transparent); }
+.learning-row > div:last-child { text-align:right; flex-shrink:0; max-width:55%; }
+.learning-pair { font:600 17px/1.5 Consolas,monospace; gap:4px 8px; }
+.learning-pair span { color:var(--text-secondary); }
+.learning-pair bdi:last-child { color:var(--accent); }
+@media (max-width:380px) {
+  #sheet-scan #scan-dashboard-back:not([hidden]) + h3 { font-size:16px; }
+  .learning-card { padding:12px; }
+  .learning-score strong { font-size:28px; }
+  .learning-counts strong { font-size:17px; }
+  .learning-legend { font-size:12px; gap:4px 10px; }
+  #scan-dashboard .learning-dates { margin-left:0; }
+  #sheet-scan #scan-clear { flex:auto; }
+}

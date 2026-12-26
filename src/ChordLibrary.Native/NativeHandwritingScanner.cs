@@ -1,3 +1,4 @@
+using ChordLibrary.Core;
 using ChordLibrary.Scanner;
 using ChordLibrary.Shared;
 
@@ -7,6 +8,7 @@ internal sealed class NativeHandwritingScanner : IHandwritingScanner
 {
     private readonly SemaphoreSlim gate = new(1, 1);
     private static LocalExamples Examples(string owner) => new(FileSystem.AppDataDirectory, owner);
+    public HandwritingDashboard Dashboard(string owner) => Examples(owner).Dashboard();
     public void Forget(string owner) => Examples(owner).Clear();
 
     public async Task<HandwritingDraft?> ScanAsync(bool camera, string? owner, CancellationToken ct)
@@ -24,7 +26,7 @@ internal sealed class NativeHandwritingScanner : IHandwritingScanner
                 var lines = sheet.Lines.Select(line => new HandwritingLine(line.Text,line.Review,
                     line.Personalized,line.Top,line.Height)).ToArray();
                 return new HandwritingDraft(new(lines,Convert.ToBase64String(sheet.Preview)),
-                    examples == null ? null : text => examples.Learn(sheet,text));
+                    examples == null ? null : (text, remember) => examples.RecordReview(sheet,text,remember));
             }, ct);
         }
         catch (InvalidDataException) { throw; }
